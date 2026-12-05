@@ -18,9 +18,9 @@ Pensata per chi a scuola non può installare programmi per Windows.
   una condizione se è vera o falsa, con il punteggio.
 - **Pseudocodice** accanto al diagramma.
 - **File .fprg**: apre e salva file in formato .fprg (XML), per compatibilità.
+  Il titolo in alto è il nome del file. I diagrammi aperti restano salvati nel browser.
 - **Più diagrammi aperti** in schede, ognuno con il suo annulla e ripeti; i file .fprg si aprono
   anche trascinandoli sulla pagina.
-  Il titolo in alto è il nome del file. Il programma aperto resta salvato nel browser.
 - **Esporta** in PDF (diagramma, pseudocodice, console, variabili, traccia) e in PNG.
 - **Personalizzazione** come in [Basil](https://github.com/biagio11/basil): palette, tema chiaro
   e scuro, caratteri, colori e dimensione dei blocchi, frecce, spessore delle linee, spazio tra i
