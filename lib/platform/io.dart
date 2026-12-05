@@ -18,11 +18,13 @@ Future<PickedFile?> pickFile() => impl.pickFile();
 /// Downloads a text file.
 void downloadText(String text, String name) => impl.downloadText(text, name);
 
-/// Whether the browser can share files (phones: Classroom, Drive, mail...).
+/// Whether the browser can share files. Only on phones and tablets: desktop
+/// browsers often say yes and then open nothing.
 bool canShareFiles() => impl.canShareFiles();
 
-/// Opens the share sheet. Returns false if sharing failed or was cancelled.
-Future<bool> shareText(String text, String name) => impl.shareText(text, name);
+/// Opens the share sheet. True if shared, null if the user closed it,
+/// false if sharing did not work.
+Future<bool?> shareText(String text, String name) => impl.shareText(text, name);
 
 String? storageGet(String key) => impl.storageGet(key);
 void storageSet(String key, String value) => impl.storageSet(key, value);

@@ -7,7 +7,7 @@ final _mem = <String, String>{};
 Future<PickedFile?> pickFile() async => null;
 void downloadText(String text, String name) {}
 bool canShareFiles() => false;
-Future<bool> shareText(String text, String name) async => false;
+Future<bool?> shareText(String text, String name) async => false;
 String? storageGet(String key) => _mem[key];
 void storageSet(String key, String value) => _mem[key] = value;
 void storageRemove(String key) => _mem.remove(key);

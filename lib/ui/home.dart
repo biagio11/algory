@@ -293,7 +293,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final n = await _nameForFile(tr('Condividi il file .fprg', 'Share the .fprg file'), ok: tr('Condividi', 'Share'));
     if (n == null) return;
     final ok = await shareText(editor.fileText(), '$n.fprg');
-    if (!ok && mounted) _toast(tr('Condivisione non riuscita: usare «Salva file .fprg»', 'Sharing failed: use «Save .fprg file»'));
+    if (ok != false || !mounted) return;
+    // Sharing did not work here: download the file instead.
+    downloadText(editor.fileText(), '$n.fprg');
+    _toast(tr('Condivisione non disponibile: file $n.fprg scaricato (cartella Download)',
+        'Sharing not available: file $n.fprg downloaded (Downloads folder)'));
   }
 
   Future<void> _saveInBrowser() async {

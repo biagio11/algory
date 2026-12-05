@@ -66,7 +66,11 @@ void downloadText(String text, String name) {
 web.File _file(String text, String name) => web.File(
     [utf8.encode(text).toJS].toJS, name, web.FilePropertyBag(type: 'application/octet-stream'));
 
+/// Phones and tablets: there the share sheet is the way to send a file.
+bool get _isMobile => _isIOS || RegExp(r'Android|Mobile').hasMatch(web.window.navigator.userAgent);
+
 bool canShareFiles() {
+  if (!_isMobile) return false;
   try {
     final nav = web.window.navigator;
     if (!nav.has('canShare')) return false;
@@ -76,11 +80,13 @@ bool canShareFiles() {
   }
 }
 
-Future<bool> shareText(String text, String name) async {
+Future<bool?> shareText(String text, String name) async {
   try {
     await web.window.navigator.share(web.ShareData(files: [_file(text, name)].toJS, title: name)).toDart;
     return true;
-  } catch (_) {
+  } catch (e) {
+    // AbortError: the user closed the share sheet.
+    if (e.toString().contains('AbortError')) return null;
     return false;
   }
 }
