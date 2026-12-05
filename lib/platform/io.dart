@@ -1,0 +1,28 @@
+/// Files and browser storage. On the web everything stays in the browser:
+/// nothing is sent anywhere.
+library;
+
+import 'io_stub.dart' if (dart.library.js_interop) 'io_web.dart' as impl;
+
+class PickedFile {
+  PickedFile(this.name, this.text);
+  final String name;
+  final String text;
+}
+
+/// Lets the user choose a .fprg file. Null if cancelled.
+Future<PickedFile?> pickFile() => impl.pickFile();
+
+/// Downloads a text file.
+void downloadText(String text, String name) => impl.downloadText(text, name);
+
+/// Whether the browser can share files (phones: Classroom, Drive, mail...).
+bool canShareFiles() => impl.canShareFiles();
+
+/// Opens the share sheet. Returns false if sharing failed or was cancelled.
+Future<bool> shareText(String text, String name) => impl.shareText(text, name);
+
+String? storageGet(String key) => impl.storageGet(key);
+void storageSet(String key, String value) => impl.storageSet(key, value);
+void storageRemove(String key) => impl.storageRemove(key);
+List<String> storageKeys() => impl.storageKeys();
