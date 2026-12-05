@@ -7,19 +7,39 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../app/i18n.dart';
 import '../model/program.dart';
 import 'expr.dart';
 
 enum RunState { idle, running, paused, waitingInput, finished, error, stopped }
 
 enum Speed {
-  fast('Veloce', Duration.zero),
-  medium('Media', Duration(milliseconds: 350)),
-  slow('Lenta', Duration(milliseconds: 900));
+  fast('Veloce', 'Fast', Duration.zero),
+  medium('Media', 'Medium', Duration(milliseconds: 350)),
+  slow('Lenta', 'Slow', Duration(milliseconds: 900));
 
-  const Speed(this.label, this.delay);
-  final String label;
+  const Speed(this.it, this.en, this.delay);
+  final String it, en;
   final Duration delay;
+  String get label => tr(it, en);
+}
+
+/// A question asked during step-by-step mode, before a block runs:
+/// the value a variable will get, or whether a condition is true.
+class Question {
+  Question.value(this.node, this.target, this.expected) : condition = null;
+  Question.condition(this.node, String this.condition, bool value)
+      : target = null,
+        expected = value;
+  final Node node;
+  final String? target; // variable that gets the value
+  final String? condition;
+  final Object? expected;
+  String? given;
+  bool? correct;
+  bool get isCondition => condition != null;
+  bool get answered => correct != null;
+  String get expectedText => isCondition ? (expected == true ? tr('vera', 'true') : tr('falsa', 'false')) : fmt(expected);
 }
 
 enum LineKind { output, input, error, info }
@@ -53,6 +73,13 @@ class Runner extends ChangeNotifier {
   RunState state = RunState.idle;
   bool stepMode = false;
   Speed speed = Speed.fast;
+
+  /// Step-by-step with questions: before an assignment or a condition the
+  /// student guesses the result.
+  bool quiz = false;
+  Question? question;
+  int quizRight = 0, quizAsked = 0;
+  bool get _quizzing => stepMode && quiz && inputSource == null;
 
   /// The block about to run (highlighted in the diagram and pseudocode).
   Node? current;
@@ -114,8 +141,9 @@ class Runner extends ChangeNotifier {
     _input = null;
     inputVariable = null;
     current = null;
+    question = null;
     state = RunState.stopped;
-    _info('Programma fermato.');
+    _info(tr('Programma fermato.', 'Program stopped.'));
     notifyListeners();
   }
 
@@ -130,6 +158,45 @@ class Runner extends ChangeNotifier {
     vars.clear();
     trace.clear();
     lastChanged = null;
+    question = null;
+    notifyListeners();
+  }
+
+  /// Checks the student's answer to the current question.
+  void answer(String text) {
+    final q = question;
+    if (q == null || q.answered) return;
+    q.given = text.trim();
+    q.correct = _same(q.expected, q.given!);
+    quizAsked++;
+    if (q.correct!) quizRight++;
+    notifyListeners();
+  }
+
+  static bool _same(Object? expected, String given) {
+    var g = normalizeQuotes(given).trim();
+    if (expected is bool) {
+      final l = g.toLowerCase();
+      return expected == const {'vero', 'vera', 'true', 'v', 't', 'si', 'sì', 'yes'}.contains(l);
+    }
+    if (expected is num) {
+      final n = num.tryParse(g.replaceAll(',', '.'));
+      return n != null && (n - expected).abs() < 1e-9;
+    }
+    if (g.length >= 2 && g.startsWith('"') && g.endsWith('"')) g = g.substring(1, g.length - 1);
+    return g == fmt(expected);
+  }
+
+  Future<void> _ask(Question q, int tok) async {
+    question = q;
+    state = RunState.paused;
+    notifyListeners();
+    final g = Completer<void>();
+    _gate = g;
+    await g.future;
+    _check(tok);
+    question = null;
+    state = RunState.running;
     notifyListeners();
   }
 
@@ -162,26 +229,26 @@ class Runner extends ChangeNotifier {
     walk(p.body, (n) {
       switch (n) {
         case DeclareNode():
-          if (n.nameList.isEmpty) found ??= (n, 'Dichiara: manca il nome della variabile');
-          if (n.array) tryParse(n, 'Dimensione dell\'array', n.size);
+          if (n.nameList.isEmpty) found ??= (n, tr('Dichiara: manca il nome della variabile', 'Declare: the variable name is missing'));
+          if (n.array) tryParse(n, tr('Dimensione dell\'array', 'Array size'), n.size);
         case AssignNode():
-          if (n.variable.trim().isEmpty) found ??= (n, 'Assegna: manca la variabile');
-          tryParse(n, 'Assegna', n.expression);
+          if (n.variable.trim().isEmpty) found ??= (n, tr('Assegna: manca la variabile', 'Assign: the variable is missing'));
+          tryParse(n, blockName(n), n.expression);
         case InputNode():
-          if (n.variable.trim().isEmpty) found ??= (n, 'Leggi: manca la variabile');
+          if (n.variable.trim().isEmpty) found ??= (n, tr('Leggi: manca la variabile', 'Input: the variable is missing'));
         case OutputNode():
-          tryParse(n, 'Scrivi', n.expression);
+          tryParse(n, blockName(n), n.expression);
         case IfNode():
-          tryParse(n, 'Se', n.expression);
+          tryParse(n, blockName(n), n.expression);
         case WhileNode():
-          tryParse(n, 'Mentre', n.expression);
+          tryParse(n, blockName(n), n.expression);
         case DoNode():
-          tryParse(n, 'Fai-Mentre', n.expression);
+          tryParse(n, blockName(n), n.expression);
         case ForNode():
-          if (n.variable.trim().isEmpty) found ??= (n, 'Per: manca la variabile');
-          tryParse(n, 'Per (da)', n.start);
-          tryParse(n, 'Per (a)', n.end);
-          if (n.step.trim().isNotEmpty) tryParse(n, 'Per (passo)', n.step);
+          if (n.variable.trim().isEmpty) found ??= (n, tr('Per: manca la variabile', 'For: the variable is missing'));
+          tryParse(n, tr('Per (da)', 'For (from)'), n.start);
+          tryParse(n, tr('Per (a)', 'For (to)'), n.end);
+          if (n.step.trim().isNotEmpty) tryParse(n, tr('Per (passo)', 'For (step)'), n.step);
         default:
           break;
       }
@@ -201,6 +268,9 @@ class Runner extends ChangeNotifier {
     errorNode = null;
     errorMessage = null;
     steps = 0;
+    question = null;
+    quizRight = 0;
+    quizAsked = 0;
     _cache.clear();
     final bad = check(p);
     if (bad != null) {
@@ -214,7 +284,7 @@ class Runner extends ChangeNotifier {
       if (tok != _token) return;
       current = null;
       state = RunState.finished;
-      _info('Programma terminato.');
+      _info(tr('Programma terminato.', 'Program finished.'));
       notifyListeners();
     } on _Stopped {
       // stopped by the user or replaced by a new run
@@ -223,7 +293,7 @@ class Runner extends ChangeNotifier {
       _fail(current, e.message);
     } catch (e) {
       if (tok != _token) return;
-      _fail(current, 'Errore inatteso: $e');
+      _fail(current, tr('Errore inatteso: $e', 'Unexpected error: $e'));
     }
   }
 
@@ -240,7 +310,8 @@ class Runner extends ChangeNotifier {
     state = RunState.error;
     inputVariable = null;
     _closeOutput();
-    console.add(ConsoleLine('Errore: $msg', LineKind.error));
+    question = null;
+    console.add(ConsoleLine('${tr('Errore', 'Error')}: $msg', LineKind.error));
     notifyListeners();
   }
 
@@ -271,13 +342,17 @@ class Runner extends ChangeNotifier {
     if (tok != _token) throw _Stopped();
   }
 
-  Future<void> _before(Node n, int tok) async {
+  /// Before a block: highlights it and waits (step mode) or slows down.
+  /// With [askable] in quiz mode the question that follows is the pause.
+  Future<void> _before(Node n, int tok, {bool askable = false}) async {
     _check(tok);
     if (++steps > maxSteps) {
-      throw FlowError('Il programma ha fatto più di $maxSteps passi: forse c\'è un ciclo infinito?');
+      throw FlowError(tr('Il programma ha fatto più di $maxSteps passi: forse c\'è un ciclo infinito?', 'The program took more than $maxSteps steps: maybe there is an infinite loop?'));
     }
     current = n;
-    if (stepMode) {
+    if (askable && _quizzing) {
+      notifyListeners();
+    } else if (stepMode) {
       state = RunState.paused;
       notifyListeners();
       final g = Completer<void>();
@@ -302,7 +377,7 @@ class Runner extends ChangeNotifier {
   VarSlot _slot(String name) {
     final s = vars[name.trim().toLowerCase()];
     if (s == null) {
-      throw FlowError('La variabile «${name.trim()}» non è dichiarata (manca il blocco Dichiara)');
+      throw FlowError(tr('La variabile «${name.trim()}» non è dichiarata (manca il blocco Dichiara)', 'The variable «${name.trim()}» is not declared (a Declare block is missing)'));
     }
     return s;
   }
@@ -311,26 +386,26 @@ class Runner extends ChangeNotifier {
     final key = name.toLowerCase();
     final s = vars[key];
     if (s == null && key == 'pi') return 3.141592653589793;
-    if (s == null) throw FlowError('La variabile «$name» non è dichiarata (manca il blocco Dichiara)');
+    if (s == null) throw FlowError(tr('La variabile «$name» non è dichiarata (manca il blocco Dichiara)', 'The variable «$name» is not declared (a Declare block is missing)'));
     final v = s.value;
-    if (v == null) throw FlowError('La variabile «${s.name}» non ha ancora un valore');
-    if (v is List) throw FlowError('«${s.name}» è un array: scrivere ${s.name}[posizione]');
+    if (v == null) throw FlowError(tr('La variabile «${s.name}» non ha ancora un valore', 'The variable «${s.name}» has no value yet'));
+    if (v is List) throw FlowError(tr('«${s.name}» è un array: scrivere ${s.name}[posizione]', '«${s.name}» is an array: write ${s.name}[position]'));
     return v;
   }
 
   Object _getIndex(String name, int i) {
     final s = _slot(name);
     final a = s.value;
-    if (a is! List) throw FlowError('«${s.name}» non è un array');
-    if (i < 0 || i >= a.length) throw FlowError('Posizione $i fuori da ${s.name} (va da 0 a ${a.length - 1})');
+    if (a is! List) throw FlowError(tr('«${s.name}» non è un array', '«${s.name}» is not an array'));
+    if (i < 0 || i >= a.length) throw FlowError(tr('Posizione $i fuori da ${s.name} (va da 0 a ${a.length - 1})', 'Position $i is outside ${s.name} (it goes from 0 to ${a.length - 1})'));
     final v = a[i];
-    if (v == null) throw FlowError('${s.name}[$i] non ha ancora un valore');
+    if (v == null) throw FlowError(tr('${s.name}[$i] non ha ancora un valore', '${s.name}[$i] has no value yet'));
     return v as Object;
   }
 
   int _sizeOf(String name) {
     final a = _slot(name).value;
-    if (a is! List) throw FlowError('«$name» non è un array');
+    if (a is! List) throw FlowError(tr('«$name» non è un array', '«$name» is not an array'));
     return a.length;
   }
 
@@ -340,24 +415,24 @@ class Runner extends ChangeNotifier {
     switch (t) {
       case VType.integer:
         if (v is String) {
-          if (!fromInput) throw FlowError('«$v» è una stringa: non va in $name, che è Intero');
+          if (!fromInput) throw FlowError(tr('«$v» è una stringa: non va in $name, che è Intero', '«$v» is a string: it does not fit in $name, which is Integer'));
           final n = int.tryParse(v.trim());
-          if (n == null) throw FlowError('«$v» non è un numero intero');
+          if (n == null) throw FlowError(tr('«$v» non è un numero intero', '«$v» is not a whole number'));
           return n;
         }
-        if (v is! num) throw FlowError('${fmt(v)} non va in $name, che è Intero');
+        if (v is! num) throw FlowError(tr('${fmt(v)} non va in $name, che è Intero', '${fmt(v)} does not fit in $name, which is Integer'));
         if (!isWhole(v)) {
-          throw FlowError('${fmt(v)} non è un numero intero, ma $name è Intero (usare Reale o Int(...))');
+          throw FlowError(tr('${fmt(v)} non è un numero intero, ma $name è Intero (usare Reale o Int(...))', '${fmt(v)} is not a whole number, but $name is Integer (use Real or Int(...))'));
         }
         return v.toInt();
       case VType.real:
         if (v is String) {
-          if (!fromInput) throw FlowError('«$v» è una stringa: non va in $name, che è Reale');
+          if (!fromInput) throw FlowError(tr('«$v» è una stringa: non va in $name, che è Reale', '«$v» is a string: it does not fit in $name, which is Real'));
           final n = double.tryParse(v.trim().replaceAll(',', '.'));
-          if (n == null) throw FlowError('«$v» non è un numero');
+          if (n == null) throw FlowError(tr('«$v» non è un numero', '«$v» is not a number'));
           return n;
         }
-        if (v is! num) throw FlowError('${fmt(v)} non va in $name, che è Reale');
+        if (v is! num) throw FlowError(tr('${fmt(v)} non va in $name, che è Reale', '${fmt(v)} does not fit in $name, which is Real'));
         return v.toDouble();
       case VType.boolean:
         if (v is bool) return v;
@@ -366,10 +441,10 @@ class Runner extends ChangeNotifier {
           if (s == 'true' || s == 'vero') return true;
           if (s == 'false' || s == 'falso') return false;
         }
-        throw FlowError('«${fmt(v)}» non è vero o falso (true/false), ma $name è Booleano');
+        throw FlowError(tr('«${fmt(v)}» non è vero o falso (true/false), ma $name è Booleano', '«${fmt(v)}» is not true or false, but $name is Boolean'));
       case VType.string:
         if (v is String) return v;
-        throw FlowError('${fmt(v)} non è una stringa, ma $name è Stringa (usare ToString o &)');
+        throw FlowError(tr('${fmt(v)} non è una stringa, ma $name è Stringa (usare ToString o &)', '${fmt(v)} is not a string, but $name is String (use ToString or &)'));
     }
   }
 
@@ -380,16 +455,16 @@ class Runner extends ChangeNotifier {
     if (m != null) {
       final s = _slot(m[1]!);
       final a = s.value;
-      if (a is! List) throw FlowError('«${s.name}» non è un array');
+      if (a is! List) throw FlowError(tr('«${s.name}» non è un array', '«${s.name}» is not an array'));
       final iv = _eval(m[2]!);
-      if (iv is! num || !isWhole(iv)) throw FlowError('La posizione in ${s.name}[...] deve essere un numero intero');
+      if (iv is! num || !isWhole(iv)) throw FlowError(tr('La posizione in ${s.name}[...] deve essere un numero intero', 'The position in ${s.name}[...] must be a whole number'));
       final i = iv.toInt();
-      if (i < 0 || i >= a.length) throw FlowError('Posizione $i fuori da ${s.name} (va da 0 a ${a.length - 1})');
+      if (i < 0 || i >= a.length) throw FlowError(tr('Posizione $i fuori da ${s.name} (va da 0 a ${a.length - 1})', 'Position $i is outside ${s.name} (it goes from 0 to ${a.length - 1})'));
       a[i] = _convert(s.type, v, '${s.name}[$i]', fromInput: fromInput);
       lastChanged = s.name.toLowerCase();
     } else {
       final s = _slot(target);
-      if (s.value is List) throw FlowError('«${s.name}» è un array: scrivere ${s.name}[posizione]');
+      if (s.value is List) throw FlowError(tr('«${s.name}» è un array: scrivere ${s.name}[posizione]', '«${s.name}» is an array: write ${s.name}[position]'));
       s.value = _convert(s.type, v, s.name, fromInput: fromInput);
       lastChanged = s.name.toLowerCase();
     }
@@ -439,23 +514,28 @@ class Runner extends ChangeNotifier {
           for (final name in n.nameList) {
             final key = name.toLowerCase();
             if (const ['and', 'or', 'not', 'mod', 'true', 'false'].contains(key)) {
-              throw FlowError('«$name» è una parola riservata: scegliere un altro nome');
+              throw FlowError(tr('«$name» è una parola riservata: scegliere un altro nome', '«$name» is a reserved word: choose another name'));
             }
             if (!RegExp(r'^[A-Za-z_À-ſ][A-Za-z0-9_À-ſ]*$').hasMatch(name)) {
-              throw FlowError('«$name» non è un nome valido (lettere, cifre e _, senza spazi, non inizia con una cifra)');
+              throw FlowError(tr('«$name» non è un nome valido (lettere, cifre e _, senza spazi, non inizia con una cifra)', '«$name» is not a valid name (letters, digits and _, no spaces, not starting with a digit)'));
             }
             Object? value;
             if (n.array) {
               final sz = _eval(n.size);
-              if (sz is! num || !isWhole(sz) || sz < 1) throw FlowError('La dimensione di $name deve essere un intero positivo');
+              if (sz is! num || !isWhole(sz) || sz < 1) throw FlowError(tr('La dimensione di $name deve essere un intero positivo', 'The size of $name must be a positive whole number'));
               value = List<Object?>.filled(sz.toInt(), null);
             }
             vars[key] = VarSlot(name, n.type, value);
           }
           lastChanged = null;
         case AssignNode():
-          await _before(n, tok);
-          _set(n.variable, _eval(n.expression), fromInput: false);
+          await _before(n, tok, askable: !n.expression.toLowerCase().contains('random'));
+          final v = _eval(n.expression);
+          // A random value cannot be guessed: no question there.
+          if (_quizzing && !n.expression.toLowerCase().contains('random')) {
+            await _ask(Question.value(n, n.variable.trim(), v), tok);
+          }
+          _set(n.variable, v, fromInput: false);
           _record('${n.variable} = ${n.expression}');
         case InputNode():
           await _before(n, tok);
@@ -470,38 +550,39 @@ class Runner extends ChangeNotifier {
               break;
             } on FlowError catch (e) {
               if (inputSource != null) rethrow;
-              console.add(ConsoleLine('${e.message}: riprovare.', LineKind.error));
+              console.add(ConsoleLine('${e.message}: ${tr('riprovare', 'try again')}.', LineKind.error));
               notifyListeners();
             }
           }
-          _record('Leggi ${n.variable}');
+          _record('${tr('Leggi', 'Input')} ${n.variable}');
         case OutputNode():
           await _before(n, tok);
           _write(fmt(_eval(n.expression)), n.newline);
         case IfNode():
-          await _before(n, tok);
-          await _exec(truth(_eval(n.expression)) ? n.thenBody : n.elseBody, tok);
+          await _before(n, tok, askable: true);
+          final c = await _cond(n, n.expression, tok);
+          await _exec(c ? n.thenBody : n.elseBody, tok);
         case WhileNode():
           for (;;) {
-            await _before(n, tok);
-            if (!truth(_eval(n.expression))) break;
+            await _before(n, tok, askable: true);
+            if (!await _cond(n, n.expression, tok)) break;
             await _exec(n.body, tok);
           }
         case DoNode():
           for (;;) {
             await _exec(n.body, tok);
-            await _before(n, tok);
-            if (!truth(_eval(n.expression))) break;
+            await _before(n, tok, askable: true);
+            if (!await _cond(n, n.expression, tok)) break;
           }
         case ForNode():
           await _before(n, tok);
           final s = _slot(n.variable);
           final a = _eval(n.start), b = _eval(n.end);
           final st = n.step.trim().isEmpty ? 1 : _eval(n.step);
-          if (a is! num || b is! num || st is! num) throw FlowError('Nel ciclo Per i valori devono essere numeri');
-          if (st <= 0) throw FlowError('Il passo del ciclo Per deve essere maggiore di 0 (per scendere scegliere «decrescente»)');
+          if (a is! num || b is! num || st is! num) throw FlowError(tr('Nel ciclo Per i valori devono essere numeri', 'In a For loop the values must be numbers'));
+          if (st <= 0) throw FlowError(tr('Il passo del ciclo Per deve essere maggiore di 0 (per scendere scegliere «decrescente»)', 'The step of a For loop must be greater than 0 (to count down choose «down»)'));
           _set(n.variable, a, fromInput: false);
-          _record('Per ${n.variable} = ${fmt(a)}');
+          _record('${tr('Per', 'For')} ${n.variable} = ${fmt(a)}');
           for (;;) {
             final v = s.value as num;
             if (n.descending ? v < b : v > b) break;
@@ -512,11 +593,17 @@ class Runner extends ChangeNotifier {
           }
         case CallNode():
           await _before(n, tok);
-          throw FlowError('Il blocco Chiama (funzioni) non è supportato da questa app');
+          throw FlowError(tr('Il blocco Chiama (funzioni) non è supportato da questa app', 'The Call block (functions) is not supported by this app'));
         case UnknownNode():
           await _before(n, tok);
-          throw FlowError('Il blocco «${n.tag}» non è supportato da questa app');
+          throw FlowError(tr('Il blocco «${n.tag}» non è supportato da questa app', 'The block «${n.tag}» is not supported by this app'));
       }
     }
+  }
+
+  Future<bool> _cond(Node n, String expr, int tok) async {
+    final c = truth(_eval(expr));
+    if (_quizzing) await _ask(Question.condition(n, expr.trim(), c), tok);
+    return c;
   }
 }

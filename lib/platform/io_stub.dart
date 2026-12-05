@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'io.dart';
 
 final _mem = <String, String>{};
@@ -10,3 +12,5 @@ String? storageGet(String key) => _mem[key];
 void storageSet(String key, String value) => _mem[key] = value;
 void storageRemove(String key) => _mem.remove(key);
 List<String> storageKeys() => _mem.keys.toList();
+void openExternal(String url) {}
+void downloadBytes(Uint8List bytes, String name, String mime) {}

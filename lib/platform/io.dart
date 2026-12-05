@@ -2,6 +2,8 @@
 /// nothing is sent anywhere.
 library;
 
+import 'dart:typed_data';
+
 import 'io_stub.dart' if (dart.library.js_interop) 'io_web.dart' as impl;
 
 class PickedFile {
@@ -26,3 +28,9 @@ String? storageGet(String key) => impl.storageGet(key);
 void storageSet(String key, String value) => impl.storageSet(key, value);
 void storageRemove(String key) => impl.storageRemove(key);
 List<String> storageKeys() => impl.storageKeys();
+
+/// Opens a link in a new browser tab.
+void openExternal(String url) => impl.openExternal(url);
+
+/// Downloads a binary file (the PDF).
+void downloadBytes(Uint8List bytes, String name, String mime) => impl.downloadBytes(bytes, name, mime);

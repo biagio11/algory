@@ -78,6 +78,35 @@ class Editor extends ChangeNotifier {
 
   void newProgram() => load(Program(), '');
 
+  /// Renames the program: the title inside the file and the file name.
+  void rename(String title) {
+    final t = title.trim();
+    change(() {
+      program.name = t;
+      fileName = t.replaceAll(RegExp(r'\.fprg$', caseSensitive: false), '').replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    });
+  }
+
+  /// Moves [n] to position [index] of [list] (a "+" point).
+  void moveTo(Node n, List<Node> list, int index) {
+    final loc = locate(n);
+    if (loc == null) return;
+    final (from, i) = loc;
+    change(() {
+      from.removeAt(i);
+      var j = index;
+      if (identical(from, list) && i < j) j--;
+      list.insert(j.clamp(0, list.length), n);
+    });
+  }
+
+  /// Puts a copy of [n] right after it.
+  void duplicate(Node n) {
+    final loc = locate(n);
+    if (loc == null) return;
+    change(() => loc.$1.insert(loc.$2 + 1, n.clone()));
+  }
+
   void insert(List<Node> list, int index, Node n) => change(() => list.insert(index.clamp(0, list.length), n));
 
   void remove(Node n) => change(() => _removeFrom(program.body, n));

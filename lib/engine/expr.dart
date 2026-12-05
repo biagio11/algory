@@ -5,6 +5,8 @@ library;
 
 import 'dart:math' as math;
 
+import '../app/i18n.dart';
+
 class FlowError implements Exception {
   FlowError(this.message);
   final String message;
@@ -43,14 +45,14 @@ List<_Tok> _tokenize(String src) {
     }
     if (c == '"' || c == "'") {
       final j = s.indexOf(c, i + 1);
-      if (j < 0) throw FlowError('Virgolette non chiuse in: $src');
+      if (j < 0) throw FlowError(tr('Virgolette non chiuse in: $src', 'Unclosed quotes in: $src'));
       toks.add(_Tok(_K.str, s.substring(i + 1, j)));
       i = j + 1;
       continue;
     }
     if (_digit.hasMatch(c)) {
       final m = _numRe.firstMatch(s.substring(i));
-      if (m == null) throw FlowError('Numero non valido in: $src');
+      if (m == null) throw FlowError(tr('Numero non valido in: $src', 'Invalid number in: $src'));
       toks.add(_Tok(_K.num, num.parse(m[0]!)));
       i += m[0]!.length;
       continue;
@@ -82,7 +84,7 @@ List<_Tok> _tokenize(String src) {
       i++;
       continue;
     }
-    throw FlowError('Carattere non valido «$c» in: $src');
+    throw FlowError(tr('Carattere non valido «$c» in: $src', 'Invalid character «$c» in: $src'));
   }
   return toks;
 }
@@ -148,7 +150,7 @@ const _prec = {
 
 /// Parses an expression; throws [FlowError] with a message in Italian.
 Expr parseExpr(String src) {
-  if (src.trim().isEmpty) throw FlowError('Espressione vuota');
+  if (src.trim().isEmpty) throw FlowError(tr('Espressione vuota', 'Empty expression'));
   final t = _tokenize(src);
   var p = 0;
   _Tok? peek() => p < t.length ? t[p] : null;
@@ -162,7 +164,7 @@ Expr parseExpr(String src) {
   late Expr Function(int) expr;
   Expr primary() {
     final x = next();
-    if (x == null) throw FlowError('Espressione incompleta: $src');
+    if (x == null) throw FlowError(tr('Espressione incompleta: $src', 'Incomplete expression: $src'));
     switch (x.k) {
       case _K.num:
       case _K.str:
@@ -177,7 +179,7 @@ Expr parseExpr(String src) {
         if (x.v == '-') return Neg(primary());
         if (x.v == '+') return primary();
         if (x.v == 'NOT') return Not(expr(3));
-        throw FlowError('Non capisco «${x.v}» in: $src');
+        throw FlowError(tr('Non capisco «${x.v}» in: $src', 'I do not understand «${x.v}» in: $src'));
       case _K.id:
         final name = x.v as String;
         if (isOp(peek(), '(')) {
@@ -220,7 +222,7 @@ Expr parseExpr(String src) {
   final e = expr(0);
   if (p < t.length) {
     final x = t[p];
-    throw FlowError('Qualcosa in più alla fine («${x.v}») in: $src');
+    throw FlowError(tr('Qualcosa in più alla fine («${x.v}») in: $src', 'Something extra at the end («${x.v}») in: $src'));
   }
   return e;
 }
@@ -277,10 +279,10 @@ String fmt(Object? v) {
 bool isWhole(num v) => v.isFinite && v == v.truncateToDouble();
 
 String _typeName(Object v) => switch (v) {
-      bool() => 'un valore vero/falso',
-      num() => 'un numero',
-      String() => 'una stringa',
-      _ => 'un valore',
+      bool() => tr('un valore vero/falso', 'a true/false value'),
+      num() => tr('un numero', 'a number'),
+      String() => tr('una stringa', 'a string'),
+      _ => tr('un valore', 'a value'),
     };
 
 final _rnd = math.Random();
@@ -296,11 +298,11 @@ Object evalExpr(Expr e, Object Function(String name) lookup,
         return lookup(e.name);
       case Idx():
         final i = ev(e.index);
-        if (i is! num || !isWhole(i)) throw FlowError('L\'indice di ${e.name} deve essere un numero intero');
+        if (i is! num || !isWhole(i)) throw FlowError(tr('L\'indice di ${e.name} deve essere un numero intero', 'The index of ${e.name} must be a whole number'));
         return lookupIndex(e.name, i.toInt());
       case Neg():
         final a = ev(e.a);
-        if (a is! num) throw FlowError('Il segno meno va davanti a un numero, non a ${_typeName(a)}');
+        if (a is! num) throw FlowError(tr('Il segno meno va davanti a un numero, non a ${_typeName(a)}', 'The minus sign goes before a number, not before ${_typeName(a)}'));
         return -a;
       case Not():
         return !_truth(ev(e.a));
@@ -322,11 +324,11 @@ Object evalExpr(Expr e, Object Function(String name) lookup,
             return _n(a, '*') * _n(b, '*');
           case '/':
             final d = _n(b, '/');
-            if (d == 0) throw FlowError('Divisione per zero');
+            if (d == 0) throw FlowError(tr('Divisione per zero', 'Division by zero'));
             return _n(a, '/') / d;
           case '%':
             final d = _n(b, 'mod');
-            if (d == 0) throw FlowError('Resto (mod) di una divisione per zero');
+            if (d == 0) throw FlowError(tr('Resto (mod) di una divisione per zero', 'Remainder (mod) of a division by zero'));
             return _n(a, 'mod').remainder(d);
           case '^':
             return math.pow(_n(a, '^'), _n(b, '^'));
@@ -343,7 +345,7 @@ Object evalExpr(Expr e, Object Function(String name) lookup,
           case '>=':
             return _cmp(a, b, e.op) >= 0;
         }
-        throw FlowError('Operatore sconosciuto ${e.op}');
+        throw FlowError(tr('Operatore sconosciuto ${e.op}', 'Unknown operator ${e.op}'));
     }
   }
 
@@ -358,31 +360,31 @@ bool _eq(Object a, Object b) {
 int _cmp(Object a, Object b, String op) {
   if (a is num && b is num) return a.compareTo(b);
   if (a is String && b is String) return a.compareTo(b);
-  throw FlowError('Non si può confrontare ${_typeName(a)} con ${_typeName(b)} usando $op');
+  throw FlowError(tr('Non si può confrontare ${_typeName(a)} con ${_typeName(b)} usando $op', 'Cannot compare ${_typeName(a)} with ${_typeName(b)} using $op'));
 }
 
 num _n(Object v, String op) {
   if (v is num) return v;
-  throw FlowError('L\'operatore $op vuole numeri, ma ha trovato ${_typeName(v)} («${fmt(v)}»). Per unire testi usare &');
+  throw FlowError(tr('L\'operatore $op vuole numeri, ma ha trovato ${_typeName(v)} («${fmt(v)}»). Per unire testi usare &', 'The operator $op needs numbers, but found ${_typeName(v)} («${fmt(v)}»). To join texts use &'));
 }
 
 bool truth(Object v) => _truth(v);
 
 bool _truth(Object v) {
   if (v is bool) return v;
-  throw FlowError('La condizione deve essere vera o falsa, ma vale ${fmt(v)}');
+  throw FlowError(tr('La condizione deve essere vera o falsa, ma vale ${fmt(v)}', 'The condition must be true or false, but it is ${fmt(v)}'));
 }
 
 Object _call(Call c, Object Function(Expr) ev, int Function(String) sizeOf) {
   final f = c.f.toLowerCase();
   if (f == 'size') {
-    if (c.args.length != 1 || c.args[0] is! Var) throw FlowError('Size vuole il nome di un array');
+    if (c.args.length != 1 || c.args[0] is! Var) throw FlowError(tr('Size vuole il nome di un array', 'Size needs the name of an array'));
     return sizeOf((c.args[0] as Var).name);
   }
   final args = c.args.map(ev).toList();
   void count(int n) {
     if (args.length != n) {
-      throw FlowError('${c.f} vuole $n ${n == 1 ? 'valore' : 'valori'} tra parentesi');
+      throw FlowError(tr('${c.f} vuole $n ${n == 1 ? 'valore' : 'valori'} tra parentesi', '${c.f} needs $n ${n == 1 ? 'value' : 'values'} in brackets'));
     }
   }
 
@@ -427,7 +429,7 @@ Object _call(Call c, Object Function(Expr) ev, int Function(String) sizeOf) {
     case 'random':
       count(1);
       final m = n(0);
-      if (!isWhole(m) || m < 1) throw FlowError('Random vuole un numero intero maggiore di 0');
+      if (!isWhole(m) || m < 1) throw FlowError(tr('Random vuole un numero intero maggiore di 0', 'Random needs a whole number greater than 0'));
       return _rnd.nextInt(m.toInt());
     case 'len':
       count(1);
@@ -437,7 +439,7 @@ Object _call(Call c, Object Function(Expr) ev, int Function(String) sizeOf) {
       final s = fmt(args[0]);
       final i = n(1);
       if (!isWhole(i) || i < 0 || i >= s.length) {
-        throw FlowError('Char: la posizione ${fmt(i)} è fuori dalla stringa «$s»');
+        throw FlowError(tr('Char: la posizione ${fmt(i)} è fuori dalla stringa «$s»', 'Char: position ${fmt(i)} is outside the string «$s»'));
       }
       return s[i.toInt()];
     case 'tochar':
@@ -446,21 +448,21 @@ Object _call(Call c, Object Function(Expr) ev, int Function(String) sizeOf) {
     case 'tocode':
       count(1);
       final s = fmt(args[0]);
-      if (s.isEmpty) throw FlowError('ToCode: stringa vuota');
+      if (s.isEmpty) throw FlowError(tr('ToCode: stringa vuota', 'ToCode: empty string'));
       return s.codeUnitAt(0);
     case 'tointeger':
       count(1);
       final v = args[0];
       if (v is num) return v.truncate();
       final r = int.tryParse(fmt(v).trim());
-      if (r == null) throw FlowError('ToInteger: «${fmt(v)}» non è un numero intero');
+      if (r == null) throw FlowError(tr('ToInteger: «${fmt(v)}» non è un numero intero', 'ToInteger: «${fmt(v)}» is not a whole number'));
       return r;
     case 'toreal':
       count(1);
       final v = args[0];
       if (v is num) return v.toDouble();
       final r = double.tryParse(fmt(v).trim().replaceAll(',', '.'));
-      if (r == null) throw FlowError('ToReal: «${fmt(v)}» non è un numero');
+      if (r == null) throw FlowError(tr('ToReal: «${fmt(v)}» non è un numero', 'ToReal: «${fmt(v)}» is not a number'));
       return r;
     case 'tostring':
       count(1);
@@ -468,8 +470,8 @@ Object _call(Call c, Object Function(Expr) ev, int Function(String) sizeOf) {
     case 'tofixed':
       count(2);
       final d = n(1);
-      if (!isWhole(d) || d < 0 || d > 20) throw FlowError('ToFixed: il numero di decimali deve essere tra 0 e 20');
+      if (!isWhole(d) || d < 0 || d > 20) throw FlowError(tr('ToFixed: il numero di decimali deve essere tra 0 e 20', 'ToFixed: the number of decimals must be between 0 and 20'));
       return n(0).toStringAsFixed(d.toInt());
   }
-  throw FlowError('Funzione sconosciuta: ${c.f}');
+  throw FlowError(tr('Funzione sconosciuta: ${c.f}', 'Unknown function: ${c.f}'));
 }

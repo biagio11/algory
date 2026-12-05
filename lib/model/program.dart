@@ -1,6 +1,8 @@
 /// The program model: a list of blocks, like a Flowgorithm "Main" function.
 library;
 
+import '../app/i18n.dart';
+
 /// Variable types, with the names used in .fprg files and in the interface.
 enum VType {
   integer('Integer', 'Intero'),
@@ -8,9 +10,10 @@ enum VType {
   string('String', 'Stringa'),
   boolean('Boolean', 'Booleano');
 
-  const VType(this.fprg, this.label);
+  const VType(this.fprg, this.it);
   final String fprg;
-  final String label;
+  final String it;
+  String get label => tr(it, fprg);
 
   static VType fromFprg(String s) =>
       VType.values.firstWhere((t) => t.fprg.toLowerCase() == s.toLowerCase(), orElse: () => VType.integer);
@@ -200,22 +203,22 @@ String blockText(Node n) => switch (n) {
     };
 
 String forText(ForNode n) {
-  final dir = n.descending ? ' (decrescente)' : '';
-  final step = n.step.trim().isEmpty || n.step.trim() == '1' ? '' : ', passo ${n.step}';
-  return '${n.variable.isEmpty ? '?' : n.variable} da ${n.start} a ${n.end}$dir$step';
+  final dir = n.descending ? tr(' (decrescente)', ' (down)') : '';
+  final step = n.step.trim().isEmpty || n.step.trim() == '1' ? '' : tr(', passo ${n.step}', ', step ${n.step}');
+  return '${n.variable.isEmpty ? '?' : n.variable} ${tr('da', 'from')} ${n.start} ${tr('a', 'to')} ${n.end}$dir$step';
 }
 
 /// The block's name, as in the palette.
 String blockName(Node n) => switch (n) {
-      DeclareNode() => 'Dichiara',
-      AssignNode() => 'Assegna',
-      InputNode() => 'Leggi',
-      OutputNode() => 'Scrivi',
-      CommentNode() => 'Commento',
-      IfNode() => 'Se',
-      WhileNode() => 'Mentre',
-      DoNode() => 'Fai-Mentre',
-      ForNode() => 'Per',
-      CallNode() => 'Chiama',
-      UnknownNode() => 'Blocco sconosciuto',
+      DeclareNode() => tr('Dichiara', 'Declare'),
+      AssignNode() => tr('Assegna', 'Assign'),
+      InputNode() => tr('Leggi', 'Input'),
+      OutputNode() => tr('Scrivi', 'Output'),
+      CommentNode() => tr('Commento', 'Comment'),
+      IfNode() => tr('Se', 'If'),
+      WhileNode() => tr('Mentre', 'While'),
+      DoNode() => tr('Fai-Mentre', 'Do-While'),
+      ForNode() => tr('Per', 'For'),
+      CallNode() => tr('Chiama', 'Call'),
+      UnknownNode() => tr('Blocco sconosciuto', 'Unknown block'),
     };

@@ -1,8 +1,7 @@
-html, body { margin: 0; height: 100%; background: #F7F8FC; }
-@media (prefers-color-scheme: dark) { html, body { background: #121318; } #splash { color: #E3E2E9; } }
+html, body { margin: 0; height: 100%; background: #06090B; }
 #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; font-family: system-ui, sans-serif; color: #1B1B21; transition: opacity .3s; }
-#splash .name { font-size: 28px; font-weight: 800; letter-spacing: .5px; }
-#splash .sub { font-size: 14px; opacity: .6; }
-#splash img { animation: pulse 1.4s ease-in-out infinite; }
-@keyframes pulse { 50% { transform: scale(.94); } }
+  gap: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; color: #3D98FF; transition: opacity .3s; }
+#splash img { image-rendering: pixelated; animation: pulse 1.4s ease-in-out infinite; }
+#splash .name { font-size: 26px; font-weight: 800; letter-spacing: 4px; }
+#splash .sub { font-size: 13px; color: #8FA9B8; }
+@keyframes pulse { 50% { transform: scale(.94); opacity: .8; } }

@@ -1,13 +1,15 @@
 /// Example programs, available from the menu.
 library;
 
+import '../app/i18n.dart';
 import 'program.dart';
 
 class Example {
-  const Example(this.title, this.description, this.build);
-  final String title;
-  final String description;
+  const Example(this.it, this.en, this.descIt, this.descEn, this.build);
+  final String it, en, descIt, descEn;
   final Program Function() build;
+  String get title => tr(it, en);
+  String get description => tr(descIt, descEn);
 }
 
 Program _p(String name, String about, List<Node> body) =>
@@ -57,7 +59,7 @@ Program sumUntilZero() => _p('Somma fino a zero', 'Esempio con il ciclo Fai-Ment
     ]);
 
 const examples = <Example>[
-  Example('Indovina il numero', 'Ciclo Mentre e Se', guessNumber),
-  Example('Tabellina', 'Ciclo Per', timesTable),
-  Example('Somma fino a zero', 'Ciclo Fai-Mentre', sumUntilZero),
+  Example('Indovina il numero', 'Guess the number', 'Ciclo Mentre e Se', 'While loop and If', guessNumber),
+  Example('Tabellina', 'Times table', 'Ciclo Per', 'For loop', timesTable),
+  Example('Somma fino a zero', 'Sum until zero', 'Ciclo Fai-Mentre', 'Do-While loop', sumUntilZero),
 ];

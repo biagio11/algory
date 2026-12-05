@@ -35,8 +35,9 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  xml: 6.6.1
+  xml: ^7.0.1
   web: 1.1.1
+  pdf: ^3.13.1
 
 dev_dependencies:
   flutter_test:
@@ -69,7 +70,17 @@ flutter:
     - family: JetBrainsMono
       fonts:
         - asset: assets/fonts/JetBrainsMono.ttf
+    - family: VT323
+      fonts:
+        - asset: assets/fonts/VT323-Regular.ttf
+    - family: Silkscreen
+      fonts:
+        - asset: assets/fonts/Silkscreen-Regular.ttf
+        - asset: assets/fonts/Silkscreen-Bold.ttf
+          weight: 700
 
   assets:
     - assets/fonts/roboto_license.txt
     - assets/fonts/OFL-JetBrainsMono.txt
+    - assets/fonts/OFL-VT323.txt
+    - assets/fonts/OFL-Silkscreen.txt

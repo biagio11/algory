@@ -1,31 +1,70 @@
-"""Draws Algory's icons (a block, a diamond and a block joined by lines). Needs Pillow."""
+"""Draws Algory's icons from the same 16x16 pixel grid as the app logo
+(lib/ui/widgets/logo.dart), in the default "Ocean" palette. Needs Pillow."""
+import colorsys
+
 from PIL import Image, ImageDraw
 
-BG = (59, 91, 219)
-FG = (255, 255, 255)
+GRID = [
+    '................',
+    '....oooooooo....',
+    '....owwwwwwo....',
+    '....oooooooo....',
+    '.......aa.......',
+    '......oddo......',
+    '.....oldddo.....',
+    '....oldddddo....',
+    '.aaoddddddddoaa.',
+    '.a..oddddddo..a.',
+    '.a...oddddo...a.',
+    '.a....oddo....a.',
+    '.a.....oo.....a.',
+    'oooo........oooo',
+    'owwo........owwo',
+    'oooo........oooo',
+]
+
+SHIFT = (212 - 139) / 360  # base green -> Ocean, like Look.tone()
+
+
+def tone(hexc):
+    r, g, b = (int(hexc[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb((h + SHIFT) % 1, l, s)
+    return (round(r * 255), round(g * 255), round(b * 255), 255)
+
+
+PAL = {
+    'o': tone('1C7A3A'),
+    'd': tone('2EAA4A'),
+    'l': tone('8CFF96'),
+    'a': tone('8CFF96'),
+    'w': tone('D3F8DA'),
+}
+BG = tone('0B2414')
+
 
 def icon(size, maskable=False, path=None):
-    s = 4  # supersampling
+    s = 8
     W = size * s
-    im = Image.new("RGBA", (W, W), BG + (255,) if maskable else (0, 0, 0, 0))
+    im = Image.new('RGBA', (W, W), BG if maskable else (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     if not maskable:
         d.rounded_rectangle([0, 0, W - 1, W - 1], radius=W * 0.22, fill=BG)
-    k = W / 26 * (0.72 if maskable else 1.0)
-    o = (W - 26 * k) / 2
-    P = lambda x, y: (o + x * k, o + y * k)
-    lw = max(1, int(1.8 * k))
-    d.rounded_rectangle([*P(7, 3.5), *P(19, 9)], radius=2.7 * k, fill=FG)
-    d.line([P(13, 9), P(13, 11.5)], fill=FG, width=lw)
-    d.polygon([P(13, 11), P(19, 14.8), P(13, 18.6), P(7, 14.8)], fill=FG)
-    d.line([P(13, 18.4), P(13, 20.5)], fill=FG, width=lw)
-    d.rectangle([*P(8.5, 20.3), *P(17.5, 23.3)], fill=FG)
+    cells = 16 + (10 if maskable else 5)  # padding around the grid
+    px = W / cells
+    off = (W - 16 * px) / 2
+    for y, row in enumerate(GRID):
+        for x, ch in enumerate(row):
+            c = PAL.get(ch)
+            if c:
+                d.rectangle([off + x * px, off + y * px, off + (x + 1) * px - 1, off + (y + 1) * px - 1], fill=c)
     im = im.resize((size, size), Image.LANCZOS)
     im.save(path)
 
-icon(192, path="web/icons/Icon-192.png")
-icon(512, path="web/icons/Icon-512.png")
-icon(192, True, "web/icons/Icon-maskable-192.png")
-icon(512, True, "web/icons/Icon-maskable-512.png")
-icon(180, True, "web/icons/apple-touch-icon.png")
-icon(64, path="web/favicon.png")
+
+icon(192, path='web/icons/Icon-192.png')
+icon(512, path='web/icons/Icon-512.png')
+icon(192, True, 'web/icons/Icon-maskable-192.png')
+icon(512, True, 'web/icons/Icon-maskable-512.png')
+icon(180, True, 'web/icons/apple-touch-icon.png')
+icon(64, path='web/favicon.png')

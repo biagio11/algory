@@ -1,15 +1,23 @@
-/// The flowchart: layout, painting, taps on blocks and on the "+" points.
+/// The flowchart: layout, painting and the canvas (pan, zoom, taps, moving
+/// blocks by holding them).
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../app/settings.dart';
+import '../app/theme.dart';
 import '../model/program.dart';
 
 enum ShapeKind { terminal, declare, assign, input, output, decision, loop, hexagon, comment, other }
+
+enum PathKind { normal, loopBack, exit }
 
 class DShape {
   DShape(this.rect, this.kind, this.node, this.painter);
@@ -20,20 +28,21 @@ class DShape {
 }
 
 class DLine {
-  DLine(this.points, {this.arrow = false});
+  DLine(this.points, {this.arrow = false, this.kind = PathKind.normal});
   final List<Offset> points;
   final bool arrow;
+  final PathKind kind;
 }
 
 class DLabel {
-  DLabel(this.pos, this.painter, {this.alignRight = false});
-  final Offset pos;
+  DLabel(this.anchor, this.painter, {this.alignRight = false, this.positive = true});
+  final Offset anchor;
   final TextPainter painter;
   final bool alignRight;
+  final bool positive; // Vero (true) or Falso (false)
 }
 
-/// A "+" point on an arrow: inserting there puts the new block at
-/// position [index] of [list].
+/// A "+" point on an arrow: a new block goes at position [index] of [list].
 class DHot {
   DHot(this.center, this.list, this.index);
   final Offset center;
@@ -46,59 +55,75 @@ class _M {
   final double l, r, h;
 }
 
+ShapeKind kindOf(Node n) => switch (n) {
+      DeclareNode() => ShapeKind.declare,
+      AssignNode() => ShapeKind.assign,
+      InputNode() => ShapeKind.input,
+      OutputNode() => ShapeKind.output,
+      IfNode() => ShapeKind.decision,
+      WhileNode() || DoNode() => ShapeKind.loop,
+      ForNode() => ShapeKind.hexagon,
+      CommentNode() => ShapeKind.comment,
+      CallNode() || UnknownNode() => ShapeKind.other,
+    };
+
+/// Text style of the diagram for the chosen font.
+TextStyle diagramStyle(Color color, {double size = 14}) {
+  final f = appLook.diagramFont;
+  return TextStyle(
+    fontFamily: switch (f) { 'mono' => kMono, 'term' => kTerm, _ => kSans },
+    fontFamilyFallback: kFallback,
+    fontSize: size * (f == 'term' ? 1.35 : (f == 'mono' ? .95 : 1)),
+    color: color,
+    height: f == 'term' ? 1.0 : 1.25,
+    fontFeatures: f == 'mono' ? const [FontFeature.disable('calt'), FontFeature.disable('liga')] : null,
+  );
+}
+
 class DiagramLayout {
   final shapes = <DShape>[];
   final lines = <DLine>[];
   final labels = <DLabel>[];
   final hots = <DHot>[];
+  final dots = <Offset>[]; // junctions where two paths meet
   final rects = Map<Node, Rect>.identity();
   Size size = Size.zero;
-  double cx = 0; // x of the main column
 
-  static const gap = 46.0; // length of an arrow between two blocks
-  static const top = 18.0; // space above a loop's diamond for the return arrow
-  static const margin = 28.0;
+  static const gap = 46.0;
+  static const top = 22.0;
+  static const margin = 32.0;
 
   final Color textColor;
   final Color labelColor;
   final _m = Map<Object, _M>.identity();
   final _dims = Map<Node, (Size, TextPainter, ShapeKind)>.identity();
 
-  DiagramLayout(Program p, {required this.textColor, required this.labelColor, double minWidth = 0}) {
-    final start = _terminal('Inizio');
-    final end = _terminal('Fine');
+  DiagramLayout(Program p, {required this.textColor, required this.labelColor}) {
+    final start = _terminal(tr('Inizio', 'Start'));
+    final end = _terminal(tr('Fine', 'End'));
     final m = _seq(p.body);
-    final half = math.max(start.width / 2 + 10, 70.0);
-    final l = math.max(half, m.l), r = math.max(half, m.r);
-    var width = l + r + margin * 2;
-    var cx = margin + l;
-    if (minWidth > width) {
-      cx += (minWidth - width) / 2;
-      width = minWidth;
-    }
-    this.cx = cx;
+    final l = math.max(70.0, m.l), r = math.max(70.0, m.r);
+    final cx = margin + l;
     var y = margin;
-    final sr = Rect.fromLTWH(cx - 55, y, 110, 40);
-    shapes.add(DShape(sr, ShapeKind.terminal, null, start));
+    shapes.add(DShape(Rect.fromLTWH(cx - 55, y, 110, 40), ShapeKind.terminal, null, start));
     y += 40;
     _placeSeq(p.body, cx, y, true);
     y += m.h;
     shapes.add(DShape(Rect.fromLTWH(cx - 55, y, 110, 40), ShapeKind.terminal, null, end));
     y += 40 + margin;
-    size = Size(width, y);
+    size = Size(l + r + margin * 2, y);
   }
+
+  TextStyle get _style => diagramStyle(textColor);
 
   TextPainter _tp(InlineSpan span, double maxW, {TextAlign align = TextAlign.center}) =>
       TextPainter(text: span, textAlign: align, textDirection: TextDirection.ltr, maxLines: 6, ellipsis: '…')
         ..layout(maxWidth: maxW);
 
-  TextStyle get _style => TextStyle(fontFamily: 'Roboto', fontSize: 14, color: textColor, height: 1.25);
+  TextPainter _terminal(String s) => _tp(TextSpan(text: s, style: _style.copyWith(fontWeight: FontWeight.w700)), 100);
 
-  TextPainter _terminal(String s) =>
-      _tp(TextSpan(text: s, style: _style.copyWith(fontWeight: FontWeight.w700)), 100);
-
-  TextPainter _label(String s) =>
-      _tp(TextSpan(text: s, style: TextStyle(fontFamily: 'Roboto', fontSize: 12, color: labelColor, fontWeight: FontWeight.w600)), 80);
+  TextPainter _label(String s, Color c) => _tp(
+      TextSpan(text: s, style: diagramStyle(c, size: 11.5).copyWith(fontWeight: FontWeight.w700)), 90);
 
   TextSpan _kw(String kw, String rest) => TextSpan(style: _style, children: [
         TextSpan(text: kw, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -107,36 +132,33 @@ class DiagramLayout {
 
   (Size, TextPainter, ShapeKind) _shape(Node n) => _dims.putIfAbsent(n, () {
         const maxW = 240.0;
+        final kind = kindOf(n);
         switch (n) {
           case DeclareNode():
-            final t = _tp(_kw('Dichiara ', blockText(n)), maxW);
-            return (Size(math.max(130, t.width + 34), math.max(42, t.height + 20)), t, ShapeKind.declare);
+            final t = _tp(_kw('${tr('Dichiara', 'Declare')} ', blockText(n)), maxW);
+            return (Size(math.max(130, t.width + 36), math.max(42, t.height + 20)), t, kind);
           case AssignNode():
             final t = _tp(TextSpan(text: blockText(n), style: _style), maxW);
-            return (Size(math.max(120, t.width + 32), math.max(42, t.height + 20)), t, ShapeKind.assign);
+            return (Size(math.max(120, t.width + 32), math.max(42, t.height + 20)), t, kind);
           case InputNode():
-            final t = _tp(_kw('Leggi ', blockText(n)), maxW);
-            return (Size(math.max(130, t.width + 56), math.max(42, t.height + 20)), t, ShapeKind.input);
+            final t = _tp(_kw('${tr('Leggi', 'Input')} ', blockText(n)), maxW);
+            return (Size(math.max(130, t.width + 56), math.max(42, t.height + 20)), t, kind);
           case OutputNode():
-            final t = _tp(_kw('Scrivi ', blockText(n)), maxW);
-            return (Size(math.max(130, t.width + 56), math.max(42, t.height + 20)), t, ShapeKind.output);
+            final t = _tp(_kw('${tr('Scrivi', 'Output')} ', blockText(n)), maxW);
+            return (Size(math.max(130, t.width + 56), math.max(42, t.height + 20)), t, kind);
           case CommentNode():
             final t = _tp(TextSpan(text: n.text, style: _style.copyWith(fontStyle: FontStyle.italic, fontSize: 13)), 260,
                 align: TextAlign.left);
-            return (Size(math.max(100, t.width + 26), t.height + 18), t, ShapeKind.comment);
+            return (Size(math.max(100, t.width + 26), t.height + 18), t, kind);
           case IfNode() || WhileNode() || DoNode():
             final t = _tp(TextSpan(text: blockText(n), style: _style.copyWith(fontWeight: FontWeight.w600)), 200);
-            return (
-              Size(math.max(130, t.width * 1.3 + 64), math.max(58, t.height * 1.6 + 30)),
-              t,
-              n is IfNode ? ShapeKind.decision : ShapeKind.loop
-            );
+            return (Size(math.max(130, t.width * 1.3 + 64), math.max(58, t.height * 1.6 + 30)), t, kind);
           case ForNode():
             final t = _tp(TextSpan(text: blockText(n), style: _style.copyWith(fontWeight: FontWeight.w600)), 220);
-            return (Size(math.max(140, t.width + 60), math.max(46, t.height + 24)), t, ShapeKind.hexagon);
+            return (Size(math.max(140, t.width + 60), math.max(46, t.height + 24)), t, kind);
           case CallNode() || UnknownNode():
-            final t = _tp(_kw(n is CallNode ? 'Chiama ' : '', blockText(n)), maxW);
-            return (Size(math.max(120, t.width + 32), math.max(42, t.height + 20)), t, ShapeKind.other);
+            final t = _tp(_kw(n is CallNode ? '${tr('Chiama', 'Call')} ' : '', blockText(n)), maxW);
+            return (Size(math.max(120, t.width + 32), math.max(42, t.height + 20)), t, kind);
         }
       });
 
@@ -157,16 +179,16 @@ class DiagramLayout {
         switch (n) {
           case IfNode():
             final t = _seq(n.thenBody), e = _seq(n.elseBody);
-            final xr = math.max(hw + 28, t.l + 28), xl = math.max(hw + 28, e.r + 28);
-            return _M(math.max(hw, xl + e.l), math.max(hw, xr + t.r), s.height / 2 + math.max(t.h, e.h));
+            final xr = math.max(hw + 30, t.l + 30), xl = math.max(hw + 30, e.r + 30);
+            return _M(math.max(hw, xl + e.l), math.max(hw, xr + t.r), s.height / 2 + math.max(t.h, e.h) + 8);
           case WhileNode() || ForNode():
             final b = _seq(childLists(n).first);
-            final xl = math.max(hw, b.l) + 26, xr = math.max(hw, b.r) + 26;
-            return _M(xl + 4, xr + 4, top + s.height + b.h + 22);
+            final xl = math.max(hw, b.l) + 30, xr = math.max(hw, b.r) + 30;
+            return _M(xl + 6, xr + 6, top + s.height + b.h + 26);
           case DoNode():
             final b = _seq(n.body);
-            final xl = math.max(hw, b.l) + 26;
-            return _M(xl + 4, math.max(hw, b.r) + 4, top + b.h + s.height);
+            final xl = math.max(hw, b.l) + 30;
+            return _M(xl + 6, math.max(hw, b.r) + 6, top + b.h + s.height);
           default:
             return _M(hw, hw, s.height);
         }
@@ -193,6 +215,11 @@ class DiagramLayout {
     rects[n] = r;
   }
 
+  void _yesNo(Offset yes, Offset no, {bool yesRight = false, bool noRight = false, String? yesText, String? noText}) {
+    labels.add(DLabel(yes, _label(yesText ?? tr('Vero', 'True'), labelColor), alignRight: yesRight));
+    labels.add(DLabel(no, _label(noText ?? tr('Falso', 'False'), labelColor), alignRight: noRight, positive: false));
+  }
+
   void _placeNode(Node n, double cx, double y) {
     final (s, _, _) = _shape(n);
     final w = s.width, h = s.height, hw = w / 2;
@@ -200,7 +227,7 @@ class DiagramLayout {
       case IfNode():
         _addShape(n, Rect.fromLTWH(cx - hw, y, w, h));
         final t = _seq(n.thenBody), e = _seq(n.elseBody);
-        final xr = math.max(hw + 28, t.l + 28), xl = math.max(hw + 28, e.r + 28);
+        final xr = math.max(hw + 30, t.l + 30), xl = math.max(hw + 30, e.r + 30);
         final vy = y + h / 2;
         final bottom = vy + math.max(t.h, e.h);
         lines.add(DLine([Offset(cx + hw, vy), Offset(cx + xr, vy)]));
@@ -209,34 +236,46 @@ class DiagramLayout {
         _placeSeq(n.elseBody, cx - xl, vy, false);
         if (t.h < e.h) lines.add(DLine([Offset(cx + xr, vy + t.h), Offset(cx + xr, bottom)]));
         if (e.h < t.h) lines.add(DLine([Offset(cx - xl, vy + e.h), Offset(cx - xl, bottom)]));
-        lines.add(DLine([Offset(cx - xl, bottom), Offset(cx + xr, bottom)]));
-        labels.add(DLabel(Offset(cx + hw + 6, vy - 18), _label('Vero')));
-        labels.add(DLabel(Offset(cx - hw - 6, vy - 18), _label('Falso'), alignRight: true));
+        lines.add(DLine([Offset(cx - xl, bottom), Offset(cx, bottom)], arrow: true));
+        lines.add(DLine([Offset(cx + xr, bottom), Offset(cx, bottom)], arrow: true));
+        lines.add(DLine([Offset(cx, bottom), Offset(cx, bottom + 8)]));
+        dots.add(Offset(cx, bottom));
+        _yesNo(Offset(cx + hw + 8, vy - 20), Offset(cx - hw - 8, vy - 20), noRight: true);
       case WhileNode() || ForNode():
         final body = childLists(n).first;
         final b = _seq(body);
-        final xl = math.max(hw, b.l) + 26, xr = math.max(hw, b.r) + 26;
+        final xl = math.max(hw, b.l) + 30, xr = math.max(hw, b.r) + 30;
+        final join = y + top / 2;
         lines.add(DLine([Offset(cx, y), Offset(cx, y + top)], arrow: true));
+        dots.add(Offset(cx, join));
         _addShape(n, Rect.fromLTWH(cx - hw, y + top, w, h));
         final vy = y + top + h / 2;
         final bodyTop = y + top + h;
         _placeSeq(body, cx, bodyTop, false);
         final bodyEnd = bodyTop + b.h;
-        final exitY = bodyEnd + 22;
+        final exitY = bodyEnd + 26;
+        // Back to the condition (coloured like the loop, arrows upwards).
         lines.add(DLine([
           Offset(cx, bodyEnd),
-          Offset(cx - xl, bodyEnd),
-          Offset(cx - xl, y + top / 2),
-          Offset(cx, y + top / 2),
-        ], arrow: true));
-        lines.add(DLine([Offset(cx + hw, vy), Offset(cx + xr, vy), Offset(cx + xr, exitY), Offset(cx, exitY)]));
+          Offset(cx, bodyEnd + 8),
+          Offset(cx - xl, bodyEnd + 8),
+          Offset(cx - xl, join),
+          Offset(cx, join),
+        ], arrow: true, kind: PathKind.loopBack));
+        // Out of the loop when the condition is false.
+        lines.add(DLine(
+            [Offset(cx + hw, vy), Offset(cx + xr, vy), Offset(cx + xr, exitY), Offset(cx, exitY)],
+            arrow: true, kind: PathKind.exit));
+        dots.add(Offset(cx, exitY));
         final isFor = n is ForNode;
-        labels.add(DLabel(Offset(cx + 8, bodyTop + 2), _label(isFor ? 'Ripeti' : 'Vero')));
-        labels.add(DLabel(Offset(cx + hw + 6, vy - 18), _label(isFor ? 'Fine' : 'Falso')));
+        _yesNo(Offset(cx + 10, bodyTop + 3), Offset(cx + hw + 8, vy - 20),
+            yesText: isFor ? tr('Ripeti', 'Loop') : null, noText: isFor ? tr('Fine', 'Done') : null);
       case DoNode():
         final b = _seq(n.body);
-        final xl = math.max(hw, b.l) + 26;
+        final xl = math.max(hw, b.l) + 30;
+        final join = y + top / 2;
         lines.add(DLine([Offset(cx, y), Offset(cx, y + top)]));
+        dots.add(Offset(cx, join));
         _placeSeq(n.body, cx, y + top, true);
         final dy = y + top + b.h;
         _addShape(n, Rect.fromLTWH(cx - hw, dy, w, h));
@@ -244,20 +283,20 @@ class DiagramLayout {
         lines.add(DLine([
           Offset(cx - hw, vy),
           Offset(cx - xl, vy),
-          Offset(cx - xl, y + top / 2),
-          Offset(cx, y + top / 2),
-        ], arrow: true));
-        labels.add(DLabel(Offset(cx - hw - 6, vy - 18), _label('Vero'), alignRight: true));
-        labels.add(DLabel(Offset(cx + 8, dy + h + 2), _label('Falso')));
+          Offset(cx - xl, join),
+          Offset(cx, join),
+        ], arrow: true, kind: PathKind.loopBack));
+        _yesNo(Offset(cx - hw - 8, vy - 20), Offset(cx + 10, dy + h + 3), yesRight: true);
       default:
         _addShape(n, Rect.fromLTWH(cx - hw, y, w, h));
     }
   }
 
-  DHot? hotAt(Offset p) {
+  DHot? hotAt(Offset p, double radius, {bool Function(DHot h)? where}) {
     DHot? best;
-    var bd = 24.0;
+    var bd = radius;
     for (final h in hots) {
+      if (where != null && !where(h)) continue;
       final d = (h.center - p).distance;
       if (d < bd) {
         bd = d;
@@ -269,130 +308,311 @@ class DiagramLayout {
 
   Node? nodeAt(Offset p) {
     for (final s in shapes.reversed) {
-      if (s.node != null && s.rect.inflate(2).contains(p)) return s.node;
+      if (s.node != null && s.rect.inflate(3).contains(p)) return s.node;
     }
     return null;
   }
 }
 
-/// Colours of the blocks: own palette, readable in light and dark mode.
+/// Colours of the blocks: one colour per kind, or the palette's colours.
 class BlockColors {
-  static (Color fill, Color stroke) of(ShapeKind k, Brightness b) {
-    final stroke = switch (k) {
-      ShapeKind.terminal => const Color(0xFF2E9E6B),
-      ShapeKind.declare => const Color(0xFF6272C9),
-      ShapeKind.assign => const Color(0xFFE8890C),
-      ShapeKind.input => const Color(0xFF1E9C94),
-      ShapeKind.output => const Color(0xFF2F8FE0),
-      ShapeKind.decision => const Color(0xFFD9467C),
-      ShapeKind.loop || ShapeKind.hexagon => const Color(0xFF9850C4),
-      ShapeKind.comment => const Color(0xFF8D8D8D),
-      ShapeKind.other => const Color(0xFF8D6E63),
-    };
-    final fill = b == Brightness.light
-        ? Color.lerp(Colors.white, stroke, 0.13)!
-        : Color.lerp(const Color(0xFF16181D), stroke, 0.28)!;
-    return (fill, stroke);
+  static const _hues = {
+    ShapeKind.terminal: 150.0,
+    ShapeKind.declare: 232.0,
+    ShapeKind.assign: 32.0,
+    ShapeKind.input: 174.0,
+    ShapeKind.output: 205.0,
+    ShapeKind.decision: 336.0,
+    ShapeKind.loop: 280.0,
+    ShapeKind.hexagon: 280.0,
+  };
+
+  static Color stroke(ShapeKind k, ColorScheme cs) {
+    final dark = cs.brightness == Brightness.dark;
+    if (k == ShapeKind.comment) return cs.onSurfaceVariant;
+    if (appLook.blocks == 'tone' || appLook.mono) {
+      return switch (k) {
+        ShapeKind.decision || ShapeKind.loop || ShapeKind.hexagon => cs.tertiary,
+        ShapeKind.input || ShapeKind.output => cs.secondary,
+        ShapeKind.other => cs.outline,
+        _ => cs.primary,
+      };
+    }
+    final h = _hues[k];
+    if (h == null) return cs.outline;
+    return HSLColor.fromAHSL(1, h, dark ? .72 : .62, dark ? .64 : .42).toColor();
+  }
+
+  static (Color fill, Color stroke) of(ShapeKind k, ColorScheme cs) {
+    final s = stroke(k, cs);
+    final dark = cs.brightness == Brightness.dark;
+    final fill = dark ? Color.lerp(cs.surface, s, .2)! : Color.lerp(Colors.white, s, .12)!;
+    return (fill, s);
   }
 }
 
+Path shapePath(ShapeKind k, Rect r, {double corner = 6}) {
+  switch (k) {
+    case ShapeKind.terminal:
+      return Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(appLook.corners == 0 ? 6 : r.height / 2)));
+    case ShapeKind.input || ShapeKind.output:
+      final s = math.min(14.0, r.height * .34);
+      return Path()
+        ..moveTo(r.left + s, r.top)
+        ..lineTo(r.right, r.top)
+        ..lineTo(r.right - s, r.bottom)
+        ..lineTo(r.left, r.bottom)
+        ..close();
+    case ShapeKind.decision || ShapeKind.loop:
+      return Path()
+        ..moveTo(r.center.dx, r.top)
+        ..lineTo(r.right, r.center.dy)
+        ..lineTo(r.center.dx, r.bottom)
+        ..lineTo(r.left, r.center.dy)
+        ..close();
+    case ShapeKind.hexagon:
+      final s = math.min(16.0, r.height * .36);
+      return Path()
+        ..moveTo(r.left + s, r.top)
+        ..lineTo(r.right - s, r.top)
+        ..lineTo(r.right, r.center.dy)
+        ..lineTo(r.right - s, r.bottom)
+        ..lineTo(r.left + s, r.bottom)
+        ..lineTo(r.left, r.center.dy)
+        ..close();
+    case ShapeKind.declare:
+      return Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(appLook.radius(corner * .6))));
+    default:
+      return Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(appLook.radius(corner))));
+  }
+}
+
+/// Paints the whole diagram, already moved and zoomed by the canvas.
 class DiagramPainter extends CustomPainter {
   DiagramPainter({
     required this.layout,
-    required this.brightness,
-    required this.lineColor,
-    required this.accent,
+    required this.cs,
+    required this.xf,
     required this.showHots,
     this.current,
     this.error,
-    this.selected,
     this.hoverHot,
-  });
+    this.dragNode,
+    this.dragPos,
+    this.dropHot,
+    required this.pattern,
+  }) : super(repaint: xf);
 
   final DiagramLayout layout;
-  final Brightness brightness;
-  final Color lineColor;
-  final Color accent;
+  final ColorScheme cs;
+  final ValueNotifier<(double, Offset)> xf;
   final bool showHots;
   final Node? current;
   final Node? error;
-  final Node? selected;
   final DHot? hoverHot;
+  final Node? dragNode;
+  final Offset? dragPos;
+  final DHot? dropHot;
+  final String pattern;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final lp = Paint()
-      ..color = lineColor
-      ..strokeWidth = 1.6
-      ..style = PaintingStyle.stroke
-      ..strokeJoin = StrokeJoin.round;
-    final ap = Paint()..color = lineColor;
+    final (s, o) = xf.value;
+    canvas.clipRect(Offset.zero & size);
+    _pattern(canvas, size, s, o);
+    canvas.translate(o.dx, o.dy);
+    canvas.scale(s);
+
+    final lineColor = cs.onSurfaceVariant.withValues(alpha: .85);
+    final loopColor = BlockColors.stroke(ShapeKind.loop, cs);
     for (final l in layout.lines) {
+      final c = l.kind == PathKind.loopBack ? loopColor : lineColor;
+      final lp = Paint()
+        ..color = c
+        ..strokeWidth = l.kind == PathKind.loopBack ? 2.2 : 1.7
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round;
       final path = Path()..moveTo(l.points.first.dx, l.points.first.dy);
       for (final p in l.points.skip(1)) {
         path.lineTo(p.dx, p.dy);
       }
       canvas.drawPath(path, lp);
-      if (l.arrow && l.points.length >= 2) {
-        final a = l.points[l.points.length - 2], b = l.points.last;
-        final dir = (b - a) / (b - a).distance;
-        final n = Offset(-dir.dy, dir.dx);
-        final tri = Path()
-          ..moveTo(b.dx, b.dy)
-          ..lineTo((b - dir * 9 + n * 5).dx, (b - dir * 9 + n * 5).dy)
-          ..lineTo((b - dir * 9 - n * 5).dx, (b - dir * 9 - n * 5).dy)
-          ..close();
-        canvas.drawPath(tri, ap);
+      if (l.arrow && l.points.length >= 2) _arrow(canvas, l.points[l.points.length - 2], l.points.last, c);
+      if (l.kind == PathKind.loopBack) {
+        // A middle arrow on the longest segment shows which way it goes.
+        var best = 0, len = 0.0;
+        for (var i = 0; i + 1 < l.points.length; i++) {
+          final d = (l.points[i + 1] - l.points[i]).distance;
+          if (d > len) {
+            len = d;
+            best = i;
+          }
+        }
+        if (len > 40) {
+          final a = l.points[best], b = l.points[best + 1];
+          final mid = Offset.lerp(a, b, .5)!;
+          _arrow(canvas, a, mid + (b - a) / (b - a).distance * 5, c);
+        }
       }
     }
+    final dp = Paint()..color = lineColor;
+    for (final d in layout.dots) {
+      canvas.drawCircle(d, 3.6, dp);
+    }
 
-    for (final s in layout.shapes) {
-      final (fill, stroke) = BlockColors.of(s.kind, brightness);
-      final path = shapePath(s.kind, s.rect);
-      final isErr = s.node != null && identical(s.node, error);
-      final isCur = s.node != null && identical(s.node, current) && !isErr;
-      final isSel = s.node != null && identical(s.node, selected);
-      if (isCur || isErr) {
+    for (final sh in layout.shapes) {
+      final (fill, stroke) = BlockColors.of(sh.kind, cs);
+      final path = shapePath(sh.kind, sh.rect);
+      final isErr = sh.node != null && identical(sh.node, error);
+      final isCur = sh.node != null && identical(sh.node, current) && !isErr;
+      final isDrag = sh.node != null && dragNode != null && _inside(sh.node!, dragNode!);
+      final accent = isErr ? cs.error : cs.primary;
+      if ((isCur || isErr) && appLook.glow) {
         canvas.drawPath(
             path,
             Paint()
-              ..color = (isErr ? Colors.red : accent).withValues(alpha: 0.35)
+              ..color = accent.withValues(alpha: .45)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 12
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
       }
-      canvas.drawPath(path, Paint()..color = isCur ? Color.lerp(fill, accent, 0.45)! : (isErr ? Color.lerp(fill, Colors.red, 0.35)! : fill));
+      final f = isCur ? Color.lerp(fill, cs.primary, .4)! : (isErr ? Color.lerp(fill, cs.error, .3)! : fill);
+      canvas.saveLayer(sh.rect.inflate(20), Paint()..color = Colors.white.withValues(alpha: isDrag ? .35 : 1));
+      canvas.drawPath(path, Paint()..color = f);
       final sp = Paint()
-        ..color = isErr ? Colors.red : (isCur ? accent : stroke)
+        ..color = isCur || isErr ? accent : stroke
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isCur || isErr ? 3.5 : (isSel ? 3 : 1.8);
-      if (s.kind == ShapeKind.comment) {
+        ..strokeWidth = isCur || isErr ? 3.2 : 1.8;
+      if (sh.kind == ShapeKind.comment) {
         _dashed(canvas, path, sp);
       } else {
         canvas.drawPath(path, sp);
       }
-      final tp = s.painter;
-      final dx = s.kind == ShapeKind.comment ? s.rect.left + 13 : s.rect.center.dx - tp.width / 2;
-      tp.paint(canvas, Offset(dx, s.rect.center.dy - tp.height / 2));
+      if (sh.kind == ShapeKind.declare) {
+        canvas.drawLine(Offset(sh.rect.left + 8, sh.rect.top + 1), Offset(sh.rect.left + 8, sh.rect.bottom - 1), sp..strokeWidth = 1.4);
+      }
+      final tp = sh.painter;
+      final dx = sh.kind == ShapeKind.comment ? sh.rect.left + 13 : sh.rect.center.dx - tp.width / 2 + (sh.kind == ShapeKind.declare ? 4 : 0);
+      tp.paint(canvas, Offset(dx, sh.rect.center.dy - tp.height / 2));
+      canvas.restore();
     }
 
     for (final l in layout.labels) {
-      final p = l.alignRight ? l.pos - Offset(l.painter.width, 0) : l.pos;
-      l.painter.paint(canvas, p);
+      final tp = l.painter;
+      final w = tp.width + 12, h = tp.height + 4;
+      final left = l.alignRight ? l.anchor.dx - w : l.anchor.dx;
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(left, l.anchor.dy, w, h), Radius.circular(appLook.radius(4) + 2));
+      final c = l.positive ? const Color(0xFF2EAA5A) : const Color(0xFFD9466A);
+      canvas.drawRRect(r, Paint()..color = Color.lerp(cs.surface, c, cs.brightness == Brightness.dark ? .25 : .14)!);
+      canvas.drawRRect(
+          r,
+          Paint()
+            ..color = c.withValues(alpha: .7)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1);
+      tp.paint(canvas, Offset(left + 6, l.anchor.dy + 2));
     }
 
     if (showHots) {
       for (final h in layout.hots) {
-        final hover = identical(h, hoverHot);
-        canvas.drawCircle(h.center, hover ? 11 : 9, Paint()..color = hover ? accent : accent.withValues(alpha: 0.85));
+        final drop = identical(h, dropHot);
+        final hover = identical(h, hoverHot) || drop;
+        final r = drop ? 13.0 : (hover ? 11.0 : 8.5);
+        if (dragNode != null && !drop) {
+          canvas.drawCircle(h.center, 5, Paint()..color = cs.primary.withValues(alpha: .5));
+          continue;
+        }
+        if (drop) {
+          canvas.drawCircle(
+              h.center,
+              r + 6,
+              Paint()
+                ..color = cs.primary.withValues(alpha: .35)
+                ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+        }
+        canvas.drawCircle(h.center, r, Paint()..color = hover ? cs.primary : cs.primary.withValues(alpha: .8));
         final pp = Paint()
-          ..color = Colors.white
+          ..color = cs.onPrimary
           ..strokeWidth = 2
           ..strokeCap = StrokeCap.round;
-        canvas.drawLine(h.center - const Offset(4.5, 0), h.center + const Offset(4.5, 0), pp);
-        canvas.drawLine(h.center - const Offset(0, 4.5), h.center + const Offset(0, 4.5), pp);
+        final a = r * .48;
+        canvas.drawLine(h.center - Offset(a, 0), h.center + Offset(a, 0), pp);
+        canvas.drawLine(h.center - Offset(0, a), h.center + Offset(0, a), pp);
       }
     }
+
+    // The block being moved follows the finger.
+    final dn = dragNode, dpos = dragPos;
+    if (dn != null && dpos != null) {
+      final r = layout.rects[dn];
+      if (r != null) {
+        final kind = kindOf(dn);
+        final (fill, stroke) = BlockColors.of(kind, cs);
+        final moved = r.shift(dpos - r.center);
+        final path = shapePath(kind, moved);
+        canvas.drawShadow(path, Colors.black, 8, false);
+        canvas.drawPath(path, Paint()..color = fill);
+        canvas.drawPath(
+            path,
+            Paint()
+              ..color = stroke
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4);
+        final sh = layout.shapes.firstWhere((x) => identical(x.node, dn));
+        sh.painter.paint(canvas, moved.center - Offset(sh.painter.width / 2, sh.painter.height / 2));
+      }
+    }
+  }
+
+  void _pattern(Canvas canvas, Size size, double s, Offset o) {
+    if (pattern == 'none') return;
+    var step = 24.0;
+    while (step * s < 14) {
+      step *= 2;
+    }
+    final c = cs.onSurfaceVariant.withValues(alpha: cs.brightness == Brightness.dark ? .13 : .16);
+    final p = Paint()
+      ..color = c
+      ..strokeWidth = 1;
+    final sx = (-o.dx / s / step).floor() * step, sy = (-o.dy / s / step).floor() * step;
+    final ex = (size.width - o.dx) / s, ey = (size.height - o.dy) / s;
+    if (pattern == 'grid') {
+      for (var x = sx; x <= ex; x += step) {
+        final px = x * s + o.dx;
+        canvas.drawLine(Offset(px, 0), Offset(px, size.height), p);
+      }
+      for (var y = sy; y <= ey; y += step) {
+        final py = y * s + o.dy;
+        canvas.drawLine(Offset(0, py), Offset(size.width, py), p);
+      }
+    } else {
+      final pts = <Offset>[];
+      for (var x = sx; x <= ex; x += step) {
+        for (var y = sy; y <= ey; y += step) {
+          pts.add(Offset(x * s + o.dx, y * s + o.dy));
+        }
+      }
+      canvas.drawPoints(
+          PointMode.points,
+          pts,
+          p
+            ..strokeWidth = 2
+            ..strokeCap = StrokeCap.round);
+    }
+  }
+
+  void _arrow(Canvas canvas, Offset a, Offset b, Color c) {
+    final d = b - a;
+    if (d.distance == 0) return;
+    final dir = d / d.distance;
+    final n = Offset(-dir.dy, dir.dx);
+    final tri = Path()
+      ..moveTo(b.dx, b.dy)
+      ..lineTo((b - dir * 9 + n * 5).dx, (b - dir * 9 + n * 5).dy)
+      ..lineTo((b - dir * 9 - n * 5).dx, (b - dir * 9 - n * 5).dy)
+      ..close();
+    canvas.drawPath(tri, Paint()..color = c);
   }
 
   void _dashed(Canvas c, Path p, Paint paint) {
@@ -410,53 +630,41 @@ class DiagramPainter extends CustomPainter {
       old.layout != layout ||
       old.current != current ||
       old.error != error ||
-      old.selected != selected ||
       old.showHots != showHots ||
       old.hoverHot != hoverHot ||
-      old.brightness != brightness;
+      old.dragNode != dragNode ||
+      old.dragPos != dragPos ||
+      old.dropHot != dropHot ||
+      old.cs != cs ||
+      old.pattern != pattern;
 }
 
-Path shapePath(ShapeKind k, Rect r) {
-  switch (k) {
-    case ShapeKind.terminal:
-      return Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)));
-    case ShapeKind.input || ShapeKind.output:
-      const s = 14.0;
-      return Path()
-        ..moveTo(r.left + s, r.top)
-        ..lineTo(r.right, r.top)
-        ..lineTo(r.right - s, r.bottom)
-        ..lineTo(r.left, r.bottom)
-        ..close();
-    case ShapeKind.decision || ShapeKind.loop:
-      return Path()
-        ..moveTo(r.center.dx, r.top)
-        ..lineTo(r.right, r.center.dy)
-        ..lineTo(r.center.dx, r.bottom)
-        ..lineTo(r.left, r.center.dy)
-        ..close();
-    case ShapeKind.hexagon:
-      const s = 16.0;
-      return Path()
-        ..moveTo(r.left + s, r.top)
-        ..lineTo(r.right - s, r.top)
-        ..lineTo(r.right, r.center.dy)
-        ..lineTo(r.right - s, r.bottom)
-        ..lineTo(r.left + s, r.bottom)
-        ..lineTo(r.left, r.center.dy)
-        ..close();
-    case ShapeKind.declare:
-      // A rectangle with a band on the left, like a label.
-      return Path()
-        ..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)))
-        ..moveTo(r.left + 8, r.top)
-        ..lineTo(r.left + 8, r.bottom);
-    default:
-      return Path()..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(6)));
+/// True if [n] is [root] or inside it.
+bool _inside(Node n, Node root) {
+  if (identical(n, root)) return true;
+  for (final l in childLists(root)) {
+    for (final c in l) {
+      if (_inside(n, c)) return true;
+    }
   }
+  return false;
 }
 
-/// The interactive diagram, with pan and zoom (fingers, mouse wheel, buttons).
+/// True if [list] belongs to [root] or to a block inside it.
+bool listInside(List<Node> list, Node root) {
+  for (final l in childLists(root)) {
+    if (identical(l, list)) return true;
+    for (final c in l) {
+      if (listInside(list, c)) return true;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+
+/// The canvas: drag to move, pinch or Ctrl + wheel to zoom, wheel to scroll.
+/// Movement stops at the edges of the diagram, so it never gets lost.
 class DiagramView extends StatefulWidget {
   const DiagramView({
     super.key,
@@ -466,100 +674,226 @@ class DiagramView extends StatefulWidget {
     required this.editable,
     required this.onTapHot,
     required this.onTapNode,
+    required this.onMove,
     this.current,
     this.error,
-    this.selected,
   });
 
   final Program program;
-  final int version; // changes whenever the program changes
-  final int viewKey; // changes when another program is loaded: the view resets
+  final int version;
+  final int viewKey;
   final bool editable;
   final void Function(DHot hot) onTapHot;
   final void Function(Node node) onTapNode;
+  final void Function(Node node, DHot hot) onMove;
   final Node? current;
   final Node? error;
-  final Node? selected;
 
   @override
   State<DiagramView> createState() => DiagramViewState();
 }
 
-class DiagramViewState extends State<DiagramView> {
-  final _tc = TransformationController();
+class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin {
+  static const minScale = .35, maxScale = 2.5, edge = 48.0;
+
+  final _xf = ValueNotifier<(double, Offset)>((1, Offset.zero));
+  double get _s => _xf.value.$1;
+  Offset get _o => _xf.value.$2;
+
   DiagramLayout? _layout;
-  (int, Brightness, double)? _key;
+  Object? _key;
+  Size _vp = Size.zero;
+  int? _lastViewKey;
+  Node? _followed;
+
+  // gestures
+  double _s0 = 1;
+  Offset _o0 = Offset.zero, _f0 = Offset.zero;
+  Ticker? _fling;
+  late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 280));
+  (double, Offset)? _from, _to;
+
   DHot? _hoverHot;
   bool _hoverAny = false;
-  Size _viewport = Size.zero;
-  Node? _followed;
+  Node? _drag;
+  Offset? _dragPos;
+  DHot? _dropHot;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim.addListener(() {
+      final f = _from, t = _to;
+      if (f == null || t == null) return;
+      final k = Curves.easeOutCubic.transform(_anim.value);
+      final s = f.$1 + (t.$1 - f.$1) * k;
+      _xf.value = (s, Offset.lerp(f.$2, t.$2, k)!);
+    });
+  }
 
   @override
   void dispose() {
-    _tc.dispose();
+    _fling?.dispose();
+    _anim.dispose();
+    _xf.dispose();
     super.dispose();
   }
 
-  DiagramLayout _get(BuildContext context, double width) {
-    final cs = Theme.of(context).colorScheme;
-    final key = (widget.version, cs.brightness, width);
+  DiagramLayout _get(ColorScheme cs) {
+    final key = (widget.version, cs, appLook, AppSettings.instance.lang);
     if (_layout == null || _key != key) {
-      _layout = DiagramLayout(widget.program,
-          textColor: cs.onSurface, labelColor: cs.onSurfaceVariant, minWidth: width);
+      _layout = DiagramLayout(widget.program, textColor: cs.onSurface, labelColor: cs.onSurface);
       _key = key;
     }
     return _layout!;
   }
 
-  double get scale => _tc.value.getMaxScaleOnAxis();
-
-  void zoom(double factor, {Offset? at}) {
-    final c = at ?? Offset(_viewport.width / 2, 0);
-    final s = (scale * factor).clamp(0.3, 2.5) / scale;
-    final m = Matrix4.identity()
-      ..translateByDouble(c.dx, c.dy, 0, 1)
-      ..scaleByDouble(s, s, 1, 1)
-      ..translateByDouble(-c.dx, -c.dy, 0, 1);
-    _tc.value = m..multiply(_tc.value);
-  }
-
-  void resetView() {
+  Offset _clamp(Offset o, double s) {
     final l = _layout;
-    if (l == null || l.size.width <= _viewport.width) {
-      _tc.value = Matrix4.identity();
-    } else {
-      _tc.value = Matrix4.translationValues(_viewport.width / 2 - l.cx, 0, 0);
+    if (l == null || _vp.isEmpty) return o;
+    final w = l.size.width * s, h = l.size.height * s;
+    double axis(double v, double content, double view, {required bool center}) {
+      final lo = view - content - edge, hi = edge;
+      if (content + edge * 2 <= view || lo > hi) return center ? (view - content) / 2 : 0;
+      return v.clamp(lo, hi);
     }
+
+    return Offset(axis(o.dx, w, _vp.width, center: true), axis(o.dy, h, _vp.height, center: false));
   }
 
-  int? _lastViewKey;
+  void _set(double s, Offset o) => _xf.value = (s, _clamp(o, s));
 
-  void _pan(Offset d) {
-    _tc.value = Matrix4.translationValues(-d.dx, -d.dy, 0)..multiply(_tc.value);
+  void _stopMotion() {
+    _fling?.stop();
+    _anim.stop();
   }
 
-  /// Scrolls so that the running block is visible.
+  void _animateTo(double s, Offset o) {
+    _stopMotion();
+    _from = _xf.value;
+    _to = (s, _clamp(o, s));
+    _anim.forward(from: 0);
+  }
+
+  /// Zooms around the middle of the view (or [at]).
+  void zoom(double factor, {Offset? at, bool animate = true}) {
+    final c = at ?? Offset(_vp.width / 2, _vp.height / 2);
+    final s = (_s * factor).clamp(minScale, maxScale);
+    final scene = (c - _o) / _s;
+    final o = c - scene * s;
+    animate ? _animateTo(s, o) : _set(s, o);
+  }
+
+  double _fitScale() {
+    final l = _layout;
+    if (l == null || _vp.isEmpty) return 1;
+    return math.min(1.0, (_vp.width - 16) / l.size.width).clamp(.6, 1.0).toDouble();
+  }
+
+  /// The whole width of the diagram in view (not smaller than 60%).
+  void fit() => _animateTo(_fitScale(), _start(_fitScale()));
+
+  /// Start position: the middle column in the middle, the top in view.
+  Offset _start(double s) => Offset((_vp.width - (_layout?.size.width ?? 0) * s) / 2, 0);
+
   void _follow(Rect r) {
-    final s = scale;
-    final tl = _tc.toScene(Offset.zero);
-    final view = tl & Size(_viewport.width / s, _viewport.height / s);
-    if (view.deflate(20).contains(r.topLeft) && view.deflate(20).contains(r.bottomRight)) return;
-    final target = Offset(r.center.dx - view.width / 2, r.center.dy - view.height / 2);
-    _tc.value = Matrix4.identity()
-      ..scaleByDouble(s, s, 1, 1)
-      ..translateByDouble(-target.dx, -target.dy, 0, 1);
+    // The block stays in the upper part, above the question card and the
+    // panels at the bottom.
+    final view = Rect.fromLTRB(24, 24, _vp.width - 24, _vp.height * .62);
+    final onScreen = Rect.fromPoints(r.topLeft * _s + _o, r.bottomRight * _s + _o);
+    if (view.contains(onScreen.topLeft) && view.contains(onScreen.bottomRight)) return;
+    final target = Offset(_vp.width / 2, _vp.height * .3) - r.center * _s;
+    _animateTo(_s, target);
+  }
+
+  Offset _scene(Offset local) => (local - _o) / _s;
+
+  void _onScaleStart(ScaleStartDetails d) {
+    _stopMotion();
+    _s0 = _s;
+    _o0 = _o;
+    _f0 = d.localFocalPoint;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (_drag != null) return;
+    final s = (_s0 * d.scale).clamp(minScale, maxScale);
+    final scene = (_f0 - _o0) / _s0;
+    _set(s, d.localFocalPoint - scene * s);
+  }
+
+  void _onScaleEnd(ScaleEndDetails d) {
+    final v = d.velocity.pixelsPerSecond;
+    if (d.pointerCount > 1 || v.distance < 120) return;
+    final sx = FrictionSimulation(.08, _o.dx, v.dx), sy = FrictionSimulation(.08, _o.dy, v.dy);
+    final s = _s;
+    _fling?.dispose();
+    _fling = createTicker((elapsed) {
+      final t = elapsed.inMicroseconds / 1e6;
+      final before = _o;
+      _set(s, Offset(sx.x(t), sy.x(t)));
+      if ((sx.isDone(t) && sy.isDone(t)) || (t > .05 && (_o - before).distance < .05)) _fling?.stop();
+    })
+      ..start();
+  }
+
+  void _onSignal(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent) return;
+    GestureBinding.instance.pointerSignalResolver.register(e, (ev) {
+      final se = ev as PointerScrollEvent;
+      _stopMotion();
+      if (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed) {
+        zoom(math.exp(-se.scrollDelta.dy / 400), at: se.localPosition, animate: false);
+      } else {
+        final d = HardwareKeyboard.instance.isShiftPressed ? Offset(se.scrollDelta.dy, se.scrollDelta.dx) : se.scrollDelta;
+        _set(_s, _o - d);
+      }
+    });
+  }
+
+  double get _hotRadius => math.max(16, 26 / _s);
+
+  // Moving a block: hold it, drag it onto a "+", let go.
+  bool _canDrop(DHot h) {
+    final n = _drag;
+    if (n == null) return false;
+    if (listInside(h.list, n)) return false;
+    final i = h.list.indexWhere((x) => identical(x, n));
+    return !(i >= 0 && (h.index == i || h.index == i + 1));
+  }
+
+  void _dragUpdate(Offset local) {
+    final l = _layout!;
+    final p = _scene(local);
+    setState(() {
+      _dragPos = p;
+      _dropHot = l.hotAt(p, math.max(40, 60 / _s), where: _canDrop);
+    });
+    // Scroll when the finger is near the edge.
+    const m = 40.0;
+    var d = Offset.zero;
+    if (local.dy < m) d += const Offset(0, 12);
+    if (local.dy > _vp.height - m) d += const Offset(0, -12);
+    if (local.dx < m) d += const Offset(12, 0);
+    if (local.dx > _vp.width - m) d += const Offset(-12, 0);
+    if (d != Offset.zero) _set(_s, _o + d);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final cs = Theme.of(context).colorScheme;
     return LayoutBuilder(builder: (context, c) {
-      _viewport = c.biggest;
-      final layout = _get(context, c.maxWidth);
+      _vp = c.biggest;
+      final layout = _get(cs);
       if (_lastViewKey != widget.viewKey) {
         _lastViewKey = widget.viewKey;
-        WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? resetView() : null);
+        WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _set(_fitScale(), _start(_fitScale())) : null);
+      } else {
+        // Keep the view inside the diagram after edits or resizes.
+        final clamped = _clamp(_o, _s);
+        if (clamped != _o && !_anim.isAnimating && !(_fling?.isActive ?? false)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _set(_s, _o) : null);
+        }
       }
       final cur = widget.current;
       if (cur != null && !identical(cur, _followed)) {
@@ -569,68 +903,82 @@ class DiagramViewState extends State<DiagramView> {
       } else if (cur == null) {
         _followed = null;
       }
-      return InteractiveViewer(
-        transformationController: _tc,
-        constrained: false,
-        boundaryMargin: const EdgeInsets.all(400),
-        minScale: 0.3,
-        maxScale: 2.5,
-        // The mouse wheel scrolls (Ctrl + wheel zooms): handled below, so the
-        // viewer's own wheel zoom is turned off with an infinite factor.
-        scaleFactor: double.infinity,
-        child: Listener(
-          onPointerSignal: (e) {
-            if (e is! PointerScrollEvent || e.kind == PointerDeviceKind.trackpad) return;
-            if (HardwareKeyboard.instance.isControlPressed) {
-              zoom(e.scrollDelta.dy > 0 ? 1 / 1.1 : 1.1, at: MatrixUtils.transformPoint(_tc.value, e.localPosition));
-            } else {
-              _pan(HardwareKeyboard.instance.isShiftPressed
-                  ? Offset(e.scrollDelta.dy, e.scrollDelta.dx)
-                  : e.scrollDelta);
+      return Listener(
+        onPointerSignal: _onSignal,
+        onPointerDown: (_) => _stopMotion(),
+        child: MouseRegion(
+          cursor: _drag != null
+              ? SystemMouseCursors.grabbing
+              : (_hoverAny ? SystemMouseCursors.click : SystemMouseCursors.grab),
+          onHover: (e) {
+            final p = _scene(e.localPosition);
+            final h = widget.editable ? layout.hotAt(p, _hotRadius) : null;
+            final any = h != null || layout.nodeAt(p) != null;
+            if (!identical(h, _hoverHot) || any != _hoverAny) {
+              setState(() {
+                _hoverHot = h;
+                _hoverAny = any;
+              });
             }
           },
-          child: MouseRegion(
-            cursor: _hoverAny ? SystemMouseCursors.click : MouseCursor.defer,
-            onHover: (e) {
-              final h = widget.editable ? layout.hotAt(e.localPosition) : null;
-              final any = h != null || (widget.editable && layout.nodeAt(e.localPosition) != null);
-              if (!identical(h, _hoverHot) || any != _hoverAny) {
-                setState(() {
-                  _hoverHot = h;
-                  _hoverAny = any;
-                });
-              }
-            },
-            onExit: (_) => setState(() {
-              _hoverHot = null;
-              _hoverAny = false;
-            }),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) {
-                if (widget.editable) {
-                  final h = layout.hotAt(d.localPosition);
-                  if (h != null) {
-                    widget.onTapHot(h);
-                    return;
-                  }
+          onExit: (_) => setState(() {
+            _hoverHot = null;
+            _hoverAny = false;
+          }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onScaleStart: _onScaleStart,
+            onScaleUpdate: _onScaleUpdate,
+            onScaleEnd: _onScaleEnd,
+            onTapUp: (d) {
+              final p = _scene(d.localPosition);
+              if (widget.editable) {
+                final h = layout.hotAt(p, _hotRadius);
+                if (h != null) {
+                  widget.onTapHot(h);
+                  return;
                 }
-                final n = layout.nodeAt(d.localPosition);
-                if (n != null) widget.onTapNode(n);
-              },
-              child: CustomPaint(
-                size: layout.size,
-                painter: DiagramPainter(
-                  layout: layout,
-                  brightness: cs.brightness,
-                  lineColor: cs.onSurfaceVariant,
-                  accent: cs.primary,
-                  showHots: widget.editable,
-                  current: widget.current,
-                  error: widget.error,
-                  selected: widget.selected,
-                  hoverHot: _hoverHot,
-                ),
+              }
+              final n = layout.nodeAt(p);
+              if (n != null) widget.onTapNode(n);
+            },
+            onLongPressStart: (d) {
+              if (!widget.editable) return;
+              final n = layout.nodeAt(_scene(d.localPosition));
+              if (n == null) return;
+              HapticFeedback.mediumImpact();
+              _stopMotion();
+              setState(() {
+                _drag = n;
+                _dragPos = _scene(d.localPosition);
+              });
+            },
+            onLongPressMoveUpdate: (d) {
+              if (_drag != null) _dragUpdate(d.localPosition);
+            },
+            onLongPressEnd: (_) {
+              final n = _drag, h = _dropHot;
+              setState(() {
+                _drag = null;
+                _dragPos = null;
+                _dropHot = null;
+              });
+              if (n != null && h != null) widget.onMove(n, h);
+            },
+            child: CustomPaint(
+              size: c.biggest,
+              painter: DiagramPainter(
+                layout: layout,
+                cs: cs,
+                xf: _xf,
+                showHots: widget.editable,
+                current: widget.current,
+                error: widget.error,
+                hoverHot: _hoverHot,
+                dragNode: _drag,
+                dragPos: _dragPos,
+                dropHot: _dropHot,
+                pattern: appLook.canvas,
               ),
             ),
           ),

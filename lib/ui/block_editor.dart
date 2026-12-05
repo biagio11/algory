@@ -4,10 +4,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/settings.dart';
+import '../app/theme.dart';
 import '../engine/expr.dart';
 import '../model/program.dart';
 import 'diagram.dart';
-import 'style.dart';
 
 /// Opens the form for [original] and returns the edited copy, or null.
 Future<Node?> editBlock(BuildContext context, Node original, List<String> vars, {bool isNew = false}) {
@@ -62,7 +63,7 @@ class _BlockDialogState extends State<_BlockDialog> {
     final s = _v(key);
     f.error = null;
     if (s.isEmpty) {
-      if (required) f.error = 'Da completare';
+      if (required) f.error = tr('Da completare', 'Required');
       return !required;
     }
     try {
@@ -81,7 +82,7 @@ class _BlockDialogState extends State<_BlockDialog> {
     final s = _v(key);
     f.error = null;
     if (s.isEmpty) {
-      f.error = 'Da completare';
+      f.error = tr('Da completare', 'Required');
       return false;
     }
     final parts = list ? s.split(',').map((x) => x.trim()).toList() : [s];
@@ -100,11 +101,12 @@ class _BlockDialogState extends State<_BlockDialog> {
         }
       }
       if (!_name.hasMatch(name)) {
-        f.error = '«$name» non è un nome valido: lettere, cifre e _, senza spazi, non inizia con una cifra';
+        f.error = tr('«$name» non è un nome valido: lettere, cifre e _, senza spazi, non inizia con una cifra',
+            '«$name» is not a valid name: letters, digits and _, no spaces, not starting with a digit');
         return false;
       }
       if (const ['and', 'or', 'not', 'mod', 'true', 'false'].contains(name.toLowerCase())) {
-        f.error = '«$name» è una parola riservata';
+        f.error = tr('«$name» è una parola riservata', '«$name» is a reserved word');
         return false;
       }
     }
@@ -203,7 +205,7 @@ class _BlockDialogState extends State<_BlockDialog> {
         keyboardType: multiline ? TextInputType.multiline : TextInputType.text,
         maxLines: multiline ? 4 : 1,
         minLines: 1,
-        style: expr ? monoStyle.copyWith(fontSize: 15, height: 1.2) : null,
+        style: expr ? monoStyle(size: 15, height: 1.2) : null,
         inputFormatters: expr ? [_QuoteFormatter()] : null,
         onSubmitted: multiline ? null : (_) => _save(),
         decoration: InputDecoration(
@@ -230,7 +232,7 @@ class _BlockDialogState extends State<_BlockDialog> {
       if (symbols)
         for (final s in const ['" "', '&', '=', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/', '(', ')', 'AND', 'OR', 'NOT', 'mod'])
           ActionChip(
-            label: Text(s == '" "' ? '"…"' : s, style: monoStyle),
+            label: Text(s == '" "' ? '"…"' : s, style: monoStyle()),
             visualDensity: VisualDensity.compact,
             onPressed: () => _insert(s),
           ),
@@ -246,9 +248,9 @@ class _BlockDialogState extends State<_BlockDialog> {
     switch (n) {
       case DeclareNode d:
         return [
-          _text('names', 'Nome della variabile', d.names,
-              hint: 'es. punti (più nomi separati da virgole)', expr: false, autofocus: true),
-          const Text('Tipo'),
+          _text('names', tr('Nome della variabile', 'Variable name'), d.names,
+              hint: tr('es. punti (più nomi separati da virgole)', 'e.g. points (several names separated by commas)'), expr: false, autofocus: true),
+          Text(tr('Tipo', 'Type')),
           const SizedBox(height: 6),
           Wrap(spacing: 6, runSpacing: 4, children: [
             for (final t in VType.values)
@@ -257,101 +259,91 @@ class _BlockDialogState extends State<_BlockDialog> {
           const SizedBox(height: 4),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Array (elenco di valori)'),
+            title: Text(tr('Array (elenco di valori)', 'Array (list of values)')),
             value: d.array,
             onChanged: (v) => setState(() => d.array = v),
           ),
-          if (d.array) _text('size', 'Quanti elementi', d.size.isEmpty ? '10' : d.size),
+          if (d.array) _text('size', tr('Quanti elementi', 'How many items'), d.size.isEmpty ? '10' : d.size),
           _typeHelp(d.type),
         ];
       case AssignNode a:
         return [
-          _text('variable', 'Variabile', a.variable, hint: 'dove mettere il risultato', expr: false, autofocus: a.variable.isEmpty),
-          _text('expression', 'Espressione', a.expression, hint: 'es. punti + 1'),
+          _text('variable', tr('Variabile', 'Variable'), a.variable, hint: tr('dove mettere il risultato', 'where the result goes'), expr: false, autofocus: a.variable.isEmpty),
+          _text('expression', tr('Espressione', 'Expression'), a.expression, hint: tr('es. punti + 1', 'e.g. points + 1')),
           _chips(),
         ];
       case InputNode i:
         return [
-          _text('variable', 'Variabile da leggere', i.variable, expr: false, autofocus: i.variable.isEmpty),
+          _text('variable', tr('Variabile da leggere', 'Variable to read'), i.variable, expr: false, autofocus: i.variable.isEmpty),
           _chips(symbols: false, varsReplace: true),
         ];
       case OutputNode o:
         return [
-          _text('expression', 'Cosa scrivere', o.expression, hint: 'es. "Ciao " & nome', autofocus: true),
+          _text('expression', tr('Cosa scrivere', 'What to write'), o.expression, hint: tr('es. "Ciao " & nome', 'e.g. "Hello " & name'), autofocus: true),
           _chips(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Andare a capo dopo'),
+            title: Text(tr('Andare a capo dopo', 'New line after')),
             value: o.newline,
             onChanged: (v) => setState(() => o.newline = v),
           ),
-          Text('Il testo va tra virgolette. Per unire testo e variabili usare &.',
+          Text(tr('Il testo va tra virgolette. Per unire testo e variabili usare &.', 'Text goes in quotes. To join text and variables use &.'),
               style: Theme.of(context).textTheme.bodySmall),
         ];
       case IfNode x:
         return [
-          _text('expression', 'Condizione', x.expression, hint: 'es. voto >= 6', autofocus: true),
+          _text('expression', tr('Condizione', 'Condition'), x.expression, hint: tr('es. voto >= 6', 'e.g. mark >= 6'), autofocus: true),
           _chips(),
         ];
       case WhileNode x:
         return [
-          _text('expression', 'Ripetere finché', x.expression, hint: 'es. tentativo != segreto', autofocus: true),
+          _text('expression', tr('Ripetere finché', 'Repeat while'), x.expression, hint: tr('es. tentativo != segreto', 'e.g. guess != secret'), autofocus: true),
           _chips(),
-          Text('Il ciclo controlla la condizione prima di ogni giro.', style: Theme.of(context).textTheme.bodySmall),
+          Text(tr('Il ciclo controlla la condizione prima di ogni giro.', 'The loop checks the condition before every round.'), style: Theme.of(context).textTheme.bodySmall),
         ];
       case DoNode x:
         return [
-          _text('expression', 'Ripetere finché', x.expression, hint: 'es. numero != 0', autofocus: true),
+          _text('expression', tr('Ripetere finché', 'Repeat while'), x.expression, hint: tr('es. numero != 0', 'e.g. number != 0'), autofocus: true),
           _chips(),
-          Text('Il ciclo fa sempre il primo giro, poi controlla la condizione.',
+          Text(tr('Il ciclo fa sempre il primo giro, poi controlla la condizione.', 'The loop always runs once, then checks the condition.'),
               style: Theme.of(context).textTheme.bodySmall),
         ];
       case ForNode x:
         return [
-          _text('variable', 'Variabile', x.variable, hint: 'es. i', expr: false, autofocus: x.variable.isEmpty),
-          _text('start', 'Da', x.start),
-          _text('end', 'A', x.end),
+          _text('variable', tr('Variabile', 'Variable'), x.variable, hint: tr('es. i', 'e.g. i'), expr: false, autofocus: x.variable.isEmpty),
+          _text('start', tr('Da', 'From'), x.start),
+          _text('end', tr('A', 'To'), x.end),
           Wrap(spacing: 6, children: [
-            ChoiceChip(label: const Text('Crescente'), selected: !x.descending, onSelected: (_) => setState(() => x.descending = false)),
-            ChoiceChip(label: const Text('Decrescente'), selected: x.descending, onSelected: (_) => setState(() => x.descending = true)),
+            ChoiceChip(label: Text(tr('Crescente', 'Up')), selected: !x.descending, onSelected: (_) => setState(() => x.descending = false)),
+            ChoiceChip(label: Text(tr('Decrescente', 'Down')), selected: x.descending, onSelected: (_) => setState(() => x.descending = true)),
           ]),
           const SizedBox(height: 12),
-          _text('step', 'Passo', x.step),
+          _text('step', tr('Passo', 'Step'), x.step),
           _chips(),
         ];
       case CommentNode c:
-        return [_text('text', 'Commento', c.text, expr: false, multiline: true, autofocus: true)];
+        return [_text('text', tr('Commento', 'Comment'), c.text, expr: false, multiline: true, autofocus: true)];
       case CallNode c:
-        return [_text('expression', 'Chiamata', c.expression)];
+        return [_text('expression', tr('Chiamata', 'Call'), c.expression)];
       case UnknownNode u:
-        return [Text('Questo blocco (${u.tag}) non si può modificare qui.')];
+        return [Text(tr('Questo blocco (${u.tag}) non si può modificare qui.', 'This block (${u.tag}) cannot be edited here.'))];
     }
   }
 
   Widget _typeHelp(VType t) => Text(
         switch (t) {
-          VType.integer => 'Intero: numeri senza virgola, come 7 o -3.',
-          VType.real => 'Reale: numeri con la virgola, come 2.5 (si scrive con il punto).',
-          VType.string => 'Stringa: testo, come "Ciao".',
-          VType.boolean => 'Booleano: vero o falso (true o false).',
+          VType.integer => tr('Intero: numeri senza virgola, come 7 o -3.', 'Integer: whole numbers, like 7 or -3.'),
+          VType.real => tr('Reale: numeri con la virgola, come 2.5 (si scrive con il punto).', 'Real: numbers with decimals, like 2.5.'),
+          VType.string => tr('Stringa: testo, come "Ciao".', 'String: text, like "Hello".'),
+          VType.boolean => tr('Booleano: vero o falso (true o false).', 'Boolean: true or false.'),
         },
         style: Theme.of(context).textTheme.bodySmall,
       );
 
   @override
   Widget build(BuildContext context) {
-    final kind = switch (n) {
-      DeclareNode() => ShapeKind.declare,
-      AssignNode() => ShapeKind.assign,
-      InputNode() => ShapeKind.input,
-      OutputNode() => ShapeKind.output,
-      IfNode() => ShapeKind.decision,
-      WhileNode() || DoNode() => ShapeKind.loop,
-      ForNode() => ShapeKind.hexagon,
-      CommentNode() => ShapeKind.comment,
-      _ => ShapeKind.other,
-    };
-    final (_, stroke) = BlockColors.of(kind, Theme.of(context).brightness);
+    final kind = kindOf(n);
+    final (_, stroke) = BlockColors.of(kind, Theme.of(context).colorScheme);
     return AlertDialog(
       titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
       title: Row(children: [
@@ -369,8 +361,8 @@ class _BlockDialogState extends State<_BlockDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla')),
-        FilledButton(onPressed: _save, child: Text(widget.isNew ? 'Inserisci' : 'OK')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annulla', 'Cancel'))),
+        FilledButton(onPressed: _save, child: Text(widget.isNew ? tr('Inserisci', 'Insert') : 'OK')),
       ],
     );
   }
@@ -393,14 +385,14 @@ class BlockIcon extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(size: Size(size * 1.4, size), painter: _IconPainter(kind, color, Theme.of(context).brightness));
+      CustomPaint(size: Size(size * 1.4, size), painter: _IconPainter(kind, color, Theme.of(context).colorScheme));
 }
 
 class _IconPainter extends CustomPainter {
   _IconPainter(this.kind, this.color, this.b);
   final ShapeKind kind;
   final Color color;
-  final Brightness b;
+  final ColorScheme b;
   @override
   void paint(Canvas canvas, Size size) {
     var r = Offset.zero & size;
@@ -440,142 +432,232 @@ class _IconPainter extends CustomPainter {
 // ----------------------------------------------------------------- palette
 
 class _Choice {
-  const _Choice(this.name, this.kind, this.make, this.help);
-  final String name;
+  const _Choice(this.it, this.en, this.kind, this.make, this.helpIt, this.helpEn, this.example);
+  final String it, en;
   final ShapeKind kind;
   final Node Function() make;
-  final String help;
+  final String helpIt, helpEn;
+  final String example;
+  String get name => tr(it, en);
+  String get help => tr(helpIt, helpEn);
 }
 
-final _choices = <_Choice>[
-  _Choice('Dichiara', ShapeKind.declare, DeclareNode.new, 'crea una variabile'),
-  _Choice('Assegna', ShapeKind.assign, AssignNode.new, 'mette un valore'),
-  _Choice('Leggi', ShapeKind.input, InputNode.new, 'chiede un valore'),
-  _Choice('Scrivi', ShapeKind.output, OutputNode.new, 'mostra un testo'),
-  _Choice('Se', ShapeKind.decision, IfNode.new, 'sceglie tra due strade'),
-  _Choice('Mentre', ShapeKind.loop, WhileNode.new, 'ripete finché vero'),
-  _Choice('Per', ShapeKind.hexagon, ForNode.new, 'ripete contando'),
-  _Choice('Fai-Mentre', ShapeKind.loop, DoNode.new, 'fa, poi controlla'),
-  _Choice('Commento', ShapeKind.comment, CommentNode.new, 'una nota'),
+final _groups = <(String, String, List<_Choice>)>[
+  ('Variabili', 'Variables', [
+    _Choice('Dichiara', 'Declare', ShapeKind.declare, DeclareNode.new, 'crea una variabile', 'creates a variable', 'x: Intero'),
+    _Choice('Assegna', 'Assign', ShapeKind.assign, AssignNode.new, 'mette un valore', 'stores a value', 'x = x + 1'),
+  ]),
+  ('Ingresso e uscita', 'Input and output', [
+    _Choice('Leggi', 'Input', ShapeKind.input, InputNode.new, 'chiede un valore', 'asks for a value', 'Leggi x'),
+    _Choice('Scrivi', 'Output', ShapeKind.output, OutputNode.new, 'mostra un testo', 'shows a text', '"x vale " & x'),
+  ]),
+  ('Scelte e cicli', 'Choices and loops', [
+    _Choice('Se', 'If', ShapeKind.decision, IfNode.new, 'sceglie tra due strade', 'picks one of two paths', 'x > 0'),
+    _Choice('Mentre', 'While', ShapeKind.loop, WhileNode.new, 'ripete finché è vero', 'repeats while true', 'x < 10'),
+    _Choice('Per', 'For', ShapeKind.hexagon, ForNode.new, 'ripete contando', 'repeats counting', 'i da 1 a 10'),
+    _Choice('Fai-Mentre', 'Do-While', ShapeKind.loop, DoNode.new, 'fa, poi controlla', 'runs, then checks', 'x != 0'),
+  ]),
+  ('Altro', 'Other', [
+    _Choice('Commento', 'Comment', ShapeKind.comment, CommentNode.new, 'una nota, non fa nulla', 'a note, does nothing', '// ...'),
+  ]),
 ];
 
 /// Asks which block to insert. Returns a new block, or the pasted one.
-Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard}) {
+/// [where] says where it goes ("dopo …"), shown under the title.
+Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard, String? where}) {
   return showModalBottomSheet<(Node, bool)>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 720),
     builder: (context) {
-      final b = Theme.of(context).brightness;
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 6, bottom: 8),
-              child: Text('Inserisci un blocco', style: Theme.of(context).textTheme.titleMedium),
-            ),
-            if (clipboard != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: FilledButton.tonalIcon(
-                  onPressed: () => Navigator.pop(context, (clipboard.clone(), true)),
-                  icon: const Icon(Icons.content_paste),
-                  label: Text('Incolla: ${blockName(clipboard)} ${_short(blockText(clipboard))}'),
+      final cs = Theme.of(context).colorScheme;
+      final h = MediaQuery.sizeOf(context).height;
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: h * .86),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Text('>', style: pixelStyle(size: 13, color: cs.primary)),
+                const SizedBox(width: 8),
+                Text(tr('INSERISCI UN BLOCCO', 'INSERT A BLOCK'), style: pixelStyle(size: 12, color: cs.onSurface)),
+              ]),
+              if (where != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 2),
+                  child: Text(where, style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
                 ),
-              ),
-            LayoutBuilder(builder: (context, c) {
-              final cols = c.maxWidth > 560 ? 3 : 2;
-              final w = (c.maxWidth - (cols - 1) * 8) / cols;
-              return Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final ch in _choices)
-                  SizedBox(
-                    width: w,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                        alignment: Alignment.centerLeft,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: () => Navigator.pop(context, (ch.make(), false)),
-                      child: Row(children: [
-                        BlockIcon(kind: ch.kind, color: BlockColors.of(ch.kind, b).$2, size: 22),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(ch.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text(ch.help,
-                                style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ]),
-                        ),
-                      ]),
+              const SizedBox(height: 10),
+              if (clipboard != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: appLook.br(10)),
                     ),
+                    onPressed: () => Navigator.pop(context, (clipboard.clone(), true)),
+                    icon: const Icon(Icons.content_paste),
+                    label: Text('${tr('Incolla', 'Paste')}: ${blockName(clipboard)} ${_short(blockText(clipboard))}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-              ]);
-            }),
-          ]),
+                ),
+              for (final (it, en, list) in _groups) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+                  child: Text(tr(it, en).toUpperCase(), style: pixelStyle(size: 10, color: cs.primary)),
+                ),
+                LayoutBuilder(builder: (context, c) {
+                  final cols = c.maxWidth > 520 ? 4 : 2;
+                  final w = (c.maxWidth - (cols - 1) * 8) / cols;
+                  return Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final ch in list) SizedBox(width: w, child: _ChoiceCard(ch)),
+                  ]);
+                }),
+              ],
+              const SizedBox(height: 12),
+              Row(children: [
+                Icon(Icons.pan_tool_alt_outlined, size: 16, color: cs.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                      tr('Per spostare un blocco: tenerlo premuto e trascinarlo su un +.',
+                          'To move a block: hold it and drag it onto a +.'),
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ),
+              ]),
+            ]),
+          ),
         ),
       );
     },
   );
 }
 
+class _ChoiceCard extends StatelessWidget {
+  const _ChoiceCard(this.ch);
+  final _Choice ch;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final (fill, stroke) = BlockColors.of(ch.kind, cs);
+    return Material(
+      color: Color.lerp(cs.surfaceContainerHigh, fill, .5),
+      shape: RoundedRectangleBorder(
+        borderRadius: appLook.br(10),
+        side: BorderSide(color: stroke.withValues(alpha: .45)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.pop(context, (ch.make(), false)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          child: Row(children: [
+            BlockIcon(kind: ch.kind, color: stroke, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(ch.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                Text(ch.help, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text(ch.example, style: monoStyle(size: 11.5, color: stroke), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 String _short(String s) => s.length > 30 ? '${s.substring(0, 30)}…' : s;
 
-enum BlockAction { edit, up, down, copy, cut, delete }
+enum BlockAction { edit, up, down, copy, cut, duplicate, delete }
 
 Future<BlockAction?> blockMenu(BuildContext context, Node n, {required bool canUp, required bool canDown}) {
   return showModalBottomSheet<BlockAction>(
     context: context,
     showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(
-          title: Text(blockName(n), style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(_short(blockText(n))),
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (context) {
+      final cs = Theme.of(context).colorScheme;
+      final kind = kindOf(n);
+      final (_, stroke) = BlockColors.of(kind, cs);
+      Widget tile(BlockAction a, IconData icon, String label, {bool enabled = true, Color? color}) => Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Material(
+                color: cs.surfaceContainerHigh,
+                shape: RoundedRectangleBorder(borderRadius: appLook.br(10)),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: enabled ? () => Navigator.pop(context, a) : null,
+                  child: Opacity(
+                    opacity: enabled ? 1 : .35,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(children: [
+                        Icon(icon, color: color ?? cs.onSurface),
+                        const SizedBox(height: 4),
+                        Text(label, style: TextStyle(fontSize: 12.5, color: color ?? cs.onSurface)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+              child: Row(children: [
+                BlockIcon(kind: kind, color: stroke, size: 24),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(blockName(n), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    Text(blockText(n), style: monoStyle(size: 13, color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+              ]),
+            ),
+            if (n is! UnknownNode)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  onPressed: () => Navigator.pop(context, BlockAction.edit),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(tr('Modifica', 'Edit')),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Row(children: [
+              tile(BlockAction.up, Icons.arrow_upward, tr('Su', 'Up'), enabled: canUp),
+              tile(BlockAction.down, Icons.arrow_downward, tr('Giù', 'Down'), enabled: canDown),
+              tile(BlockAction.duplicate, Icons.control_point_duplicate, tr('Duplica', 'Duplicate')),
+            ]),
+            Row(children: [
+              tile(BlockAction.copy, Icons.copy, tr('Copia', 'Copy')),
+              tile(BlockAction.cut, Icons.content_cut, tr('Taglia', 'Cut')),
+              tile(BlockAction.delete, Icons.delete_outline, tr('Elimina', 'Delete'), color: cs.error),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+              tr('Suggerimento: tenere premuto il blocco nel diagramma e trascinarlo su un + per spostarlo.',
+                  'Tip: hold the block in the diagram and drag it onto a + to move it.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ]),
         ),
-        const Divider(height: 1),
-        if (n is! UnknownNode)
-          ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Modifica'),
-              onTap: () => Navigator.pop(context, BlockAction.edit)),
-        Row(children: [
-          Expanded(
-            child: ListTile(
-                enabled: canUp,
-                leading: const Icon(Icons.arrow_upward),
-                title: const Text('Su'),
-                onTap: () => Navigator.pop(context, BlockAction.up)),
-          ),
-          Expanded(
-            child: ListTile(
-                enabled: canDown,
-                leading: const Icon(Icons.arrow_downward),
-                title: const Text('Giù'),
-                onTap: () => Navigator.pop(context, BlockAction.down)),
-          ),
-        ]),
-        Row(children: [
-          Expanded(
-            child: ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Copia'),
-                onTap: () => Navigator.pop(context, BlockAction.copy)),
-          ),
-          Expanded(
-            child: ListTile(
-                leading: const Icon(Icons.content_cut),
-                title: const Text('Taglia'),
-                onTap: () => Navigator.pop(context, BlockAction.cut)),
-          ),
-        ]),
-        ListTile(
-            leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-            title: Text('Elimina', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            onTap: () => Navigator.pop(context, BlockAction.delete)),
-        const SizedBox(height: 8),
-      ]),
-    ),
+      );
+    },
   );
 }
