@@ -490,7 +490,7 @@ class _QuizCardState extends State<QuizCard> {
           Row(children: [
             Icon(Icons.psychology_alt_outlined, size: 18, color: cs.primary),
             const SizedBox(width: 6),
-            Text(tr('PREVEDI', 'PREDICT'), style: pixelStyle(size: 10, color: cs.primary)),
+            Text(tr('PREVEDI', 'PREDICT'), style: labelStyle(size: 11, color: cs.primary)),
             const Spacer(),
             Text('${r.quizRight}/${r.quizAsked}', style: monoStyle(size: 13, color: cs.onSurfaceVariant, weight: FontWeight.w700)),
           ]),

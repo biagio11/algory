@@ -88,13 +88,13 @@ class SheetHeader extends StatelessWidget {
     return Row(children: [
       SizedBox(
         width: 36,
-        child: Center(child: leading ?? Text('>', style: pixelStyle(size: 14, color: cs.primary))),
+        child: Center(child: leading ?? Icon(Icons.chevron_right, color: cs.primary)),
       ),
       const SizedBox(width: 10),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           upper
-              ? Text(title.toUpperCase(), style: pixelStyle(size: 12.5, color: cs.onSurface), maxLines: 2)
+              ? Text(title, style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w700, fontSize: 16.5, color: cs.onSurface), maxLines: 2)
               : Text(title,
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: cs.onSurface),
                   maxLines: 1,
@@ -251,4 +251,109 @@ class SheetRow extends StatelessWidget {
       onTap: onTap,
     );
   }
+}
+
+// ------------------------------------------------------------- computer
+
+/// On a computer (wide window) menus drop down from their button and pages
+/// slide in from the side; on a phone everything comes up from the bottom.
+bool isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 760;
+
+/// Opens [builder] as a menu: dropping down from the button owning [anchor]
+/// on a computer, as a sheet from the bottom on a phone.
+Future<T?> showMenuSheet<T>(BuildContext anchor, {required WidgetBuilder builder, double width = 380}) {
+  if (!isWide(anchor)) return showSheet<T>(anchor, builder: builder);
+  final box = anchor.findRenderObject() as RenderBox?;
+  final nav = Navigator.of(anchor);
+  final overlay = nav.context.findRenderObject() as RenderBox?;
+  if (box == null || overlay == null) return showSheet<T>(anchor, builder: builder);
+  final r = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  return showGeneralDialog<T>(
+    context: anchor,
+    barrierDismissible: true,
+    barrierLabel: tr('Chiudi', 'Close'),
+    barrierColor: Colors.black26,
+    transitionDuration: const Duration(milliseconds: 170),
+    pageBuilder: (c, _, _) {
+      final size = MediaQuery.sizeOf(c);
+      final onRight = r.center.dx > size.width / 2;
+      final theme = Theme.of(c);
+      return Stack(children: [
+        Positioned(
+          top: r.bottom + 6,
+          left: onRight ? null : r.left,
+          right: onRight ? size.width - r.right : null,
+          child: Material(
+            color: theme.bottomSheetTheme.backgroundColor,
+            elevation: 12,
+            shadowColor: Colors.black54,
+            shape: RoundedRectangleBorder(borderRadius: appLook.br(12), side: BorderSide(color: theme.colorScheme.outlineVariant)),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: width, maxWidth: width, maxHeight: size.height - r.bottom - 16),
+              child: Padding(padding: const EdgeInsets.only(top: 16), child: builder(c)),
+            ),
+          ),
+        ),
+      ]);
+    },
+    transitionBuilder: (c, a, _, child) {
+      final onRight = r.center.dx > MediaQuery.sizeOf(c).width / 2;
+      final k = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+      return FadeTransition(
+        opacity: k,
+        child: ScaleTransition(
+          scale: Tween(begin: .96, end: 1.0).animate(k),
+          alignment: onRight ? Alignment.topRight : Alignment.topLeft,
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+int _sideDepth = 0;
+
+/// Opens a page (settings, privacy...): from the right side on a computer,
+/// full screen on a phone.
+Future<T?> openPage<T>(BuildContext context, Widget page) {
+  final nav = Navigator.of(context);
+  if (!isWide(context)) return nav.push<T>(MaterialPageRoute<T>(builder: (_) => page));
+  final first = _sideDepth == 0;
+  _sideDepth++;
+  final f = nav.push<T>(PageRouteBuilder<T>(
+    opaque: false,
+    barrierDismissible: true,
+    barrierLabel: tr('Chiudi', 'Close'),
+    // Only the first page darkens what is behind it.
+    barrierColor: first ? Colors.black38 : Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (c, _, _) {
+      final cs = Theme.of(c).colorScheme;
+      final w = MediaQuery.sizeOf(c).width;
+      return Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox(
+          width: w < 1000 ? w * .62 : 520,
+          height: double.infinity,
+          child: Material(
+            color: cs.surface,
+            elevation: 16,
+            shadowColor: Colors.black54,
+            child: DecoratedBox(
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant))),
+              child: ClipRect(child: page),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionsBuilder: (c, a, _, child) => SlideTransition(
+      position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+      child: child,
+    ),
+  ));
+  f.whenComplete(() => _sideDepth--);
+  return f;
 }

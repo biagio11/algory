@@ -20,6 +20,7 @@ import 'panels.dart';
 import 'pdf_export.dart';
 import 'settings_screen.dart';
 import 'widgets/logo.dart';
+import 'widgets/theme_reveal.dart';
 import 'widgets/sheet.dart';
 
 class HomePage extends StatefulWidget {
@@ -104,7 +105,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (o == null) return tr('All\'inizio del programma', 'At the start of the program');
     if (o is IfNode) {
       final yes = identical(h.list, o.thenBody);
-      return tr('All\'inizio del ramo ${yes ? 'Vero' : 'Falso'} di ', 'At the start of the ${yes ? 'True' : 'False'} branch of ') + q(o);
+      return tr(
+            'All\'inizio del ramo ${yes ? 'Vero' : 'Falso'} di ',
+            'At the start of the ${yes ? 'True' : 'False'} branch of ',
+          ) +
+          q(o);
     }
     return tr('All\'inizio del ciclo ', 'At the start of the loop ') + q(o);
   }
@@ -174,12 +179,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void _toast(String msg, {bool undo = false}) {
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
-    m.showSnackBar(SnackBar(
-      content: Text(msg),
-      behavior: SnackBarBehavior.floating,
-      width: MediaQuery.sizeOf(context).width > 600 ? 480 : null,
-      action: undo ? SnackBarAction(label: tr('Annulla', 'Undo'), onPressed: editor.undo) : null,
-    ));
+    m.showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        behavior: SnackBarBehavior.floating,
+        width: MediaQuery.sizeOf(context).width > 600 ? 480 : null,
+        action: undo ? SnackBarAction(label: tr('Annulla', 'Undo'), onPressed: editor.undo) : null,
+      ),
+    );
   }
 
   // ------------------------------------------------------------ files
@@ -194,16 +201,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       s.trim().replaceAll(RegExp(r'\.fprg$', caseSensitive: false), '').replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
   Future<String?> _askName(String title, {String? ok}) => askTextSheet(
-        context,
-        title: title,
-        icon: Icons.drive_file_rename_outline,
-        label: tr('Nome del file', 'File name'),
-        hint: tr('Cognome_Nome', 'Surname_Name'),
-        suffix: '.fprg',
-        initial: _hasName ? _title : '',
-        note: tr('Diventa anche il titolo del programma.', 'It also becomes the title of the program.'),
-        ok: ok ?? tr('Salva', 'Save'),
-      );
+    context,
+    title: title,
+    icon: Icons.drive_file_rename_outline,
+    label: tr('Nome del file', 'File name'),
+    hint: tr('Cognome_Nome', 'Surname_Name'),
+    suffix: '.fprg',
+    initial: _hasName ? _title : '',
+    note: tr('Diventa anche il titolo del programma.', 'It also becomes the title of the program.'),
+    ok: ok ?? tr('Salva', 'Save'),
+  );
 
   /// The file name to use: the title, or asks for one if there is none.
   Future<String?> _nameForFile(String title, {String? ok}) async {
@@ -233,8 +240,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     var odd = p.otherFunctions.isNotEmpty;
     walk(p.body, (n) => odd = odd || n is CallNode || n is UnknownNode);
     if (odd) {
-      _toast(tr('Il file usa funzioni o blocchi che questa app mostra e salva, ma non esegue',
-          'The file uses functions or blocks that this app shows and saves, but does not run'));
+      _toast(
+        tr(
+          'Il file usa funzioni o blocchi che questa app mostra e salva, ma non esegue',
+          'The file uses functions or blocks that this app shows and saves, but does not run',
+        ),
+      );
     }
   }
 
@@ -287,73 +298,91 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (ok != false || !mounted) return;
     // Sharing did not work here: download the file instead.
     downloadText(editor.fileText(), '$n.fprg');
-    _toast(tr('Condivisione non disponibile: file $n.fprg scaricato (cartella Download)',
-        'Sharing not available: file $n.fprg downloaded (Downloads folder)'));
+    _toast(
+      tr(
+        'Condivisione non disponibile: file $n.fprg scaricato (cartella Download)',
+        'Sharing not available: file $n.fprg downloaded (Downloads folder)',
+      ),
+    );
   }
 
   Future<void> _saveInBrowser() async {
     final n = await _nameForFile(tr('Salva nel browser', 'Save in the browser'));
     if (n == null) return;
     editor.saveInBrowser(n);
-    _toast(tr('Salvato in questo browser. Per consegnarlo usare «Salva file .fprg»',
-        'Saved in this browser. To hand it in use «Save .fprg file»'));
+    _toast(
+      tr(
+        'Salvato in questo browser. Per consegnarlo usare «Salva file .fprg»',
+        'Saved in this browser. To hand it in use «Save .fprg file»',
+      ),
+    );
   }
 
   Future<void> _openFromBrowser() async {
     await showSheet<void>(
       context,
-      builder: (context) => StatefulBuilder(builder: (context, setLocal) {
-        final names = editor.savedNames();
-        final cs = context.cs;
-        return SheetBody(
-          title: tr('Salvati nel browser', 'Saved in the browser'),
-          subtitle: tr('Solo su questo dispositivo, in questo browser', 'Only on this device, in this browser'),
-          leading: Icon(Icons.bookmarks_outlined, color: cs.primary),
-          children: [
-            if (names.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(tr('Nessun programma salvato.', 'No saved programs.'),
-                    textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-              )
-            else
-              for (final n in names)
-                SheetRow(
-                  icon: Icons.description_outlined,
-                  title: n,
-                  onTap: () {
-                    Navigator.pop(context);
-                    runner.reset();
-                    editor.openFromBrowser(n);
-                  },
-                  trailing: IconButton(
-                    tooltip: tr('Elimina', 'Delete'),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      final yes = await confirmSheet(
-                        context,
-                        title: tr('Eliminare «$n»?', 'Delete «$n»?'),
-                        body: tr('Il programma sparisce da questo browser e non si può recuperare.',
-                            'The program disappears from this browser and cannot be recovered.'),
-                        ok: tr('Elimina', 'Delete'),
-                        icon: Icons.delete_outline,
-                        danger: true,
-                      );
-                      if (yes) {
-                        editor.deleteFromBrowser(n);
-                        setLocal(() {});
-                      }
-                    },
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final names = editor.savedNames();
+          final cs = context.cs;
+          return SheetBody(
+            title: tr('Salvati nel browser', 'Saved in the browser'),
+            subtitle: tr('Solo su questo dispositivo, in questo browser', 'Only on this device, in this browser'),
+            leading: Icon(Icons.bookmarks_outlined, color: cs.primary),
+            children: [
+              if (names.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    tr('Nessun programma salvato.', 'No saved programs.'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
                   ),
+                )
+              else
+                for (final n in names)
+                  SheetRow(
+                    icon: Icons.description_outlined,
+                    title: n,
+                    onTap: () {
+                      Navigator.pop(context);
+                      runner.reset();
+                      editor.openFromBrowser(n);
+                    },
+                    trailing: IconButton(
+                      tooltip: tr('Elimina', 'Delete'),
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        final yes = await confirmSheet(
+                          context,
+                          title: tr('Eliminare «$n»?', 'Delete «$n»?'),
+                          body: tr(
+                            'Il programma sparisce da questo browser e non si può recuperare.',
+                            'The program disappears from this browser and cannot be recovered.',
+                          ),
+                          ok: tr('Elimina', 'Delete'),
+                          icon: Icons.delete_outline,
+                          danger: true,
+                        );
+                        if (yes) {
+                          editor.deleteFromBrowser(n);
+                          setLocal(() {});
+                        }
+                      },
+                    ),
+                  ),
+              const SizedBox(height: 10),
+              SheetText(
+                tr(
+                  'Per consegnare un lavoro usare «Salva file», che scarica il file .fprg.',
+                  'To hand in work use «Save file», which downloads the .fprg file.',
                 ),
-            const SizedBox(height: 10),
-            SheetText(
-                tr('Per consegnare un lavoro usare «Salva file», che scarica il file .fprg.',
-                    'To hand in work use «Save file», which downloads the .fprg file.'),
-                small: true),
-          ],
-        );
-      }),
+                small: true,
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -362,8 +391,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       final yes = await confirmSheet(
         context,
         title: tr('Nuovo programma?', 'New program?'),
-        body: tr('Il diagramma attuale viene svuotato. Si può tornare indietro con Annulla in alto.',
-            'The current diagram is cleared. You can go back with Undo at the top.'),
+        body: tr(
+          'Il diagramma attuale viene svuotato. Si può tornare indietro con Annulla in alto.',
+          'The current diagram is cleared. You can go back with Undo at the top.',
+        ),
         ok: tr('Nuovo', 'New'),
         icon: Icons.note_add_outlined,
       );
@@ -382,7 +413,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         leading: Icon(Icons.lightbulb_outline, color: c.bc.accent),
         children: [
           for (final e in examples)
-            SheetRow(icon: Icons.account_tree_outlined, title: e.title, subtitle: e.description, onTap: () => Navigator.pop(c, e)),
+            SheetRow(
+              icon: Icons.account_tree_outlined,
+              title: e.title,
+              subtitle: e.description,
+              onTap: () => Navigator.pop(c, e),
+            ),
         ],
       ),
     );
@@ -403,12 +439,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         leading: Icon(Icons.edit_note, color: c.cs.primary),
         actions: SheetActions(ok: tr('Salva', 'Save'), onOk: () => Navigator.pop(c, true)),
         children: [
-          TextField(controller: name, decoration: InputDecoration(labelText: tr('Titolo (anche nome del file)', 'Title (also the file name)'))),
-          const SizedBox(height: 10),
-          TextField(controller: authors, decoration: InputDecoration(labelText: tr('Autore', 'Author'))),
+          TextField(
+            controller: name,
+            decoration: InputDecoration(labelText: tr('Titolo (anche nome del file)', 'Title (also the file name)')),
+          ),
           const SizedBox(height: 10),
           TextField(
-              controller: about, maxLines: 3, minLines: 1, decoration: InputDecoration(labelText: tr('Descrizione', 'Description'))),
+            controller: authors,
+            decoration: InputDecoration(labelText: tr('Autore', 'Author')),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: about,
+            maxLines: 3,
+            minLines: 1,
+            decoration: InputDecoration(labelText: tr('Descrizione', 'Description')),
+          ),
           const SizedBox(height: 12),
           SheetText(tr('Questi dati vanno solo dentro il file .fprg.', 'This goes only inside the .fprg file.'), small: true),
         ],
@@ -422,48 +468,55 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (name.text.trim() != p.name) editor.rename(name.text);
   }
 
-  void _openSettings() =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+  void _openSettings() => openPage<void>(context, const SettingsScreen());
 
   void _help() => showHelp(context);
 
   /// The main menu, as a sheet: files, exports, examples, help, settings.
-  Future<void> _menu() async {
+  Future<void> _menu(BuildContext anchor) async {
     final e = _editable;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
-    final action = await showSheet<String>(
-      context,
+    final wide = isWide(context);
+    final action = await showMenuSheet<String>(
+      anchor,
       builder: (c) {
         final cs = c.cs;
         Widget big(String id, IconData icon, String label, String sub, {bool enabled = true, bool primary = false}) => Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Material(
-                  color: primary ? cs.primary.withValues(alpha: .16) : cs.surfaceContainerHigh,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: appLook.br(12),
-                      side: BorderSide(color: primary ? cs.primary.withValues(alpha: .5) : cs.outlineVariant)),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: enabled ? () => Navigator.pop(c, id) : null,
-                    child: Opacity(
-                      opacity: enabled ? 1 : .4,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Icon(icon, color: primary ? cs.primary : cs.onSurface),
-                          const SizedBox(height: 8),
-                          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 2),
-                          Text(sub,
-                              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        ]),
-                      ),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Material(
+              color: primary ? cs.primary.withValues(alpha: .16) : cs.surfaceContainerHigh,
+              shape: RoundedRectangleBorder(
+                borderRadius: appLook.br(12),
+                side: BorderSide(color: primary ? cs.primary.withValues(alpha: .5) : cs.outlineVariant),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: enabled ? () => Navigator.pop(c, id) : null,
+                child: Opacity(
+                  opacity: enabled ? 1 : .4,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(icon, color: primary ? cs.primary : cs.onSurface),
+                        const SizedBox(height: 8),
+                        Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(
+                          sub,
+                          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            );
+            ),
+          ),
+        );
         // Keyboard shortcut shown on a computer, an arrow on a phone.
         Widget hint(String k) =>
             wide ? Text(k, style: monoStyle(size: 11.5, color: cs.onSurfaceVariant)) : const Icon(Icons.chevron_right, size: 20);
@@ -471,7 +524,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         return SheetBody(
           title: _title,
           upper: false,
-          subtitle: tr('${_count()} blocchi · salvato in automatico in questo browser', '${_count()} blocks · autosaved in this browser'),
+          subtitle: tr(
+            '${_count()} blocchi · salvato in automatico in questo browser',
+            '${_count()} blocks · autosaved in this browser',
+          ),
           leading: const PixelLogo(size: 30),
           trailing: IconButton(
             tooltip: tr('Informazioni sul programma', 'About this program'),
@@ -479,25 +535,40 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             icon: const Icon(Icons.edit_note),
           ),
           children: [
-            Row(children: [
-              big('new', Icons.note_add_outlined, tr('Nuovo', 'New'), tr('diagramma vuoto', 'empty diagram'), enabled: e),
-              big('open', Icons.folder_open, tr('Apri', 'Open'), tr('file .fprg', '.fprg file'), enabled: e),
-            ]),
-            Row(children: [
-              big('save', Icons.download, tr('Salva file', 'Save file'), tr('.fprg da consegnare', '.fprg to hand in'), primary: true),
-              if (canShareFiles())
-                big('share', Icons.ios_share, tr('Condividi', 'Share'), tr('Classroom, Drive, mail', 'Classroom, Drive, mail'))
-              else
-                big('bsave', Icons.bookmark_add_outlined, tr('Salva qui', 'Save here'), tr('nel browser', 'in the browser')),
-            ]),
+            Row(
+              children: [
+                big('new', Icons.note_add_outlined, tr('Nuovo', 'New'), tr('diagramma vuoto', 'empty diagram'), enabled: e),
+                big('open', Icons.folder_open, tr('Apri', 'Open'), tr('file .fprg', '.fprg file'), enabled: e),
+              ],
+            ),
+            Row(
+              children: [
+                big(
+                  'save',
+                  Icons.download,
+                  tr('Salva file', 'Save file'),
+                  tr('.fprg da consegnare', '.fprg to hand in'),
+                  primary: true,
+                ),
+                if (canShareFiles())
+                  big('share', Icons.ios_share, tr('Condividi', 'Share'), tr('Classroom, Drive, mail', 'Classroom, Drive, mail'))
+                else
+                  big('bsave', Icons.bookmark_add_outlined, tr('Salva qui', 'Save here'), tr('nel browser', 'in the browser')),
+              ],
+            ),
             const SizedBox(height: 8),
             SheetRow(
               icon: Icons.picture_as_pdf_outlined,
               title: tr('Esporta in PDF', 'Export to PDF'),
               subtitle: runner.console.isEmpty
-                  ? tr('Diagramma e pseudocodice; dopo un\'esecuzione anche console e traccia',
-                      'Diagram and pseudocode; after a run, console and trace too')
-                  : tr('Diagramma, pseudocodice, console, variabili e traccia', 'Diagram, pseudocode, console, variables and trace'),
+                  ? tr(
+                      'Diagramma e pseudocodice; dopo un\'esecuzione anche console e traccia',
+                      'Diagram and pseudocode; after a run, console and trace too',
+                    )
+                  : tr(
+                      'Diagramma, pseudocodice, console, variabili e traccia',
+                      'Diagram, pseudocode, console, variables and trace',
+                    ),
               trailing: hint('Ctrl+P'),
               onTap: () => Navigator.pop(c, 'pdf'),
             ),
@@ -509,9 +580,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
             if (canShareFiles())
               SheetRow(
-                  icon: Icons.bookmark_add_outlined,
-                  title: tr('Salva nel browser', 'Save in the browser'),
-                  onTap: () => Navigator.pop(c, 'bsave')),
+                icon: Icons.bookmark_add_outlined,
+                title: tr('Salva nel browser', 'Save in the browser'),
+                onTap: () => Navigator.pop(c, 'bsave'),
+              ),
             SheetRow(
               icon: Icons.bookmarks_outlined,
               title: tr('Salvati nel browser', 'Saved in the browser'),
@@ -526,24 +598,31 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             ),
             const Divider(height: 20),
             SheetRow(icon: Icons.help_outline, title: tr('Come si usa', 'How to use it'), onTap: () => Navigator.pop(c, 'help')),
-            SheetRow(
-              icon: Icons.settings_outlined,
-              title: tr('Impostazioni', 'Settings'),
-              subtitle: tr('Tema, lingua, colori, privacy', 'Theme, language, colours, privacy'),
-              onTap: () => Navigator.pop(c, 'settings'),
-            ),
+            if (!wide)
+              SheetRow(
+                icon: Icons.settings_outlined,
+                title: tr('Impostazioni', 'Settings'),
+                subtitle: tr('Tema, lingua, colori, privacy', 'Theme, language, colours, privacy'),
+                onTap: () => Navigator.pop(c, 'settings'),
+              ),
             const SizedBox(height: 14),
             Text(
-                tr('Niente account, niente tracciamento: tutto resta su questo dispositivo.',
-                    'No account, no tracking: everything stays on this device.'),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              tr(
+                'Niente account, niente tracciamento: tutto resta su questo dispositivo.',
+                'No account, no tracking: everything stays on this device.',
+              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
             const SizedBox(height: 2),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              TextButton(onPressed: () => Navigator.pop(c, 'privacy'), child: Text(tr('Privacy', 'Privacy'))),
-              Text('·', style: TextStyle(color: cs.onSurfaceVariant)),
-              TextButton(onPressed: () => Navigator.pop(c, 'terms'), child: Text(tr('Termini di utilizzo', 'Terms of use'))),
-            ]),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton(onPressed: () => Navigator.pop(c, 'privacy'), child: Text(tr('Privacy', 'Privacy'))),
+                Text('·', style: TextStyle(color: cs.onSurfaceVariant)),
+                TextButton(onPressed: () => Navigator.pop(c, 'terms'), child: Text(tr('Termini di utilizzo', 'Terms of use'))),
+              ],
+            ),
           ],
         );
       },
@@ -604,9 +683,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// How the program runs: speed and «Prevedi», with what it does.
-  Future<void> _runOptions() async {
-    await showSheet<void>(
-      context,
+  Future<void> _runOptions(BuildContext anchor) async {
+    await showMenuSheet<void>(
+      anchor,
+      width: 420,
       builder: (c) => ListenableBuilder(
         listenable: s,
         builder: (c, _) {
@@ -631,20 +711,27 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
                 const SizedBox(height: 6),
                 SheetText(
-                    tr('Con Lenta e Media si vede il blocco che viene eseguito. Passo va sempre un blocco alla volta.',
-                        'With Slow and Medium you see the block being run. Step always goes one block at a time.'),
-                    small: true),
+                  tr(
+                    'Con Lenta e Media si vede il blocco che viene eseguito. Passo va sempre un blocco alla volta.',
+                    'With Slow and Medium you see the block being run. Step always goes one block at a time.',
+                  ),
+                  small: true,
+                ),
                 const Divider(height: 32),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: Icon(Icons.psychology_alt_outlined, color: cs.primary),
-                  title: Text(tr('Prevedi il risultato', 'Predict the result'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text(
+                    tr('Prevedi il risultato', 'Predict the result'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   subtitle: Text(s.quiz ? tr('Attivo', 'On') : tr('Spento', 'Off')),
                   value: s.quiz,
                   onChanged: s.setQuiz,
                 ),
                 const SizedBox(height: 4),
-                SheetText(tr(
+                SheetText(
+                  tr(
                     'Serve ad allenarsi a seguire il programma come fa il computer. Con «Passo», prima di ogni '
                         'assegnazione Algory chiede quanto varrà la variabile; prima di ogni Se o ciclo chiede se la '
                         'condizione è vera o falsa. Si risponde, si vede subito se è giusto e si continua con «Avanti». '
@@ -652,7 +739,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     'It is practice in following the program the way the computer does. With «Step», before every '
                         'assignment Algory asks what the variable will be; before every If or loop it asks whether the '
                         'condition is true or false. You answer, see at once if it is right and go on with «Next». '
-                        '«Run» asks nothing.')),
+                        '«Run» asks nothing.',
+                  ),
+                ),
                 const SizedBox(height: 12),
                 _PredictExample(),
               ],
@@ -672,9 +761,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final status = switch (st) {
       RunState.idle => '',
       RunState.running => runner.stepMode ? '' : tr('In esecuzione…', 'Running…'),
-      RunState.paused => runner.question != null
-          ? tr('Rispondere alla domanda', 'Answer the question')
-          : tr('Il blocco evidenziato è il prossimo', 'The highlighted block is next'),
+      RunState.paused =>
+        runner.question != null
+            ? tr('Rispondere alla domanda', 'Answer the question')
+            : tr('Il blocco evidenziato è il prossimo', 'The highlighted block is next'),
       RunState.waitingInput => tr('Aspetta un valore nella console', 'Waiting for a value in the console'),
       RunState.finished => tr('Terminato', 'Finished'),
       RunState.error => tr('Errore', 'Error'),
@@ -690,52 +780,61 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         border: Border(bottom: BorderSide(color: cs.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(children: [
-        FilledButton.icon(
-          style: FilledButton.styleFrom(padding: pad),
-          onPressed: running || st == RunState.waitingInput ? null : _run,
-          icon: const Icon(Icons.play_arrow),
-          label: Text(paused ? tr('Continua', 'Continue') : tr('Esegui', 'Run')),
-        ),
-        const SizedBox(width: 6),
-        FilledButton.tonalIcon(
-          style: FilledButton.styleFrom(padding: pad),
-          onPressed: st == RunState.waitingInput || (runner.question != null && !runner.question!.answered) ? null : _step,
-          icon: const Icon(Icons.skip_next),
-          label: Text(tr('Passo', 'Step')),
-        ),
-        const SizedBox(width: 2),
-        IconButton(
-          tooltip: tr('Ferma', 'Stop'),
-          visualDensity: compact ? VisualDensity.compact : null,
-          onPressed: active ? runner.stop : null,
-          icon: const Icon(Icons.stop_circle_outlined),
-        ),
-        if (!compact && status.isNotEmpty) ...[
+      child: Row(
+        children: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(padding: pad),
+            onPressed: running || st == RunState.waitingInput ? null : _run,
+            icon: const Icon(Icons.play_arrow),
+            label: Text(paused ? tr('Continua', 'Continue') : tr('Esegui', 'Run')),
+          ),
           const SizedBox(width: 6),
-          Flexible(
-            child: Text(status,
-                overflow: TextOverflow.ellipsis, style: TextStyle(color: st == RunState.error ? cs.error : cs.onSurfaceVariant)),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(padding: pad),
+            onPressed: st == RunState.waitingInput || (runner.question != null && !runner.question!.answered) ? null : _step,
+            icon: const Icon(Icons.skip_next),
+            label: Text(tr('Passo', 'Step')),
           ),
-        ],
-        const Spacer(),
-        if (!compact && runner.quiz && runner.quizAsked > 0) ...[
-          Text('${runner.quizRight}/${runner.quizAsked}', style: monoStyle(size: 13, weight: FontWeight.w700, color: cs.primary)),
-          const SizedBox(width: 10),
-        ],
-        Tooltip(
-          message: tr('Velocità e «Prevedi il risultato»', 'Speed and «Predict the result»'),
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
-              foregroundColor: s.quiz ? cs.primary : cs.onSurfaceVariant,
+          const SizedBox(width: 2),
+          IconButton(
+            tooltip: tr('Ferma', 'Stop'),
+            visualDensity: compact ? VisualDensity.compact : null,
+            onPressed: active ? runner.stop : null,
+            icon: const Icon(Icons.stop_circle_outlined),
+          ),
+          Builder(
+            builder: (b) => Tooltip(
+              message: tr('Velocità e «Prevedi il risultato»', 'Speed and «Predict the result»'),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
+                  foregroundColor: s.quiz ? cs.primary : cs.onSurfaceVariant,
+                ),
+                onPressed: () => _runOptions(b),
+                icon: Icon(s.quiz ? Icons.psychology_alt : Icons.speed, size: 20),
+                label: Text(opts),
+              ),
             ),
-            onPressed: _runOptions,
-            icon: Icon(s.quiz ? Icons.psychology_alt : Icons.speed, size: 20),
-            label: Text(opts),
           ),
-        ),
-      ]),
+          if (!compact) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                status,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: st == RunState.error ? cs.error : cs.onSurfaceVariant),
+              ),
+            ),
+            if (runner.quiz && runner.quizAsked > 0) ...[
+              Text(
+                '${runner.quizRight}/${runner.quizAsked}',
+                style: monoStyle(size: 13, weight: FontWeight.w700, color: cs.primary),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ],
+      ),
     );
   }
 
@@ -744,106 +843,135 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _diagramArea(bool phone) {
     final cs = context.cs;
     final q = runner.question;
-    return Stack(children: [
-      Positioned.fill(
-        child: ColoredBox(
-          color: cs.surface,
-          child: DiagramView(
-            key: _diagram,
-            program: editor.program,
-            version: editor.version,
-            viewKey: editor.loadCount,
-            editable: _editable,
-            current: runner.current,
-            error: runner.errorNode,
-            onTapHot: _onHot,
-            onTapNode: _onNode,
-            onMove: _onMove,
-          ),
-        ),
-      ),
-      if (q == null)
-        Positioned(
-          right: 10,
-          bottom: 10,
-          child: Material(
-            color: context.bc.panelHi,
-            elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: appLook.br(12), side: BorderSide(color: cs.outlineVariant)),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(tooltip: tr('Ingrandisci', 'Zoom in'), onPressed: () => _diagram.currentState?.zoom(1.25), icon: const Icon(Icons.add)),
-              IconButton(
-                  tooltip: tr('Riduci', 'Zoom out'), onPressed: () => _diagram.currentState?.zoom(1 / 1.25), icon: const Icon(Icons.remove)),
-              IconButton(
-                  tooltip: tr('Adatta allo schermo', 'Fit to screen'),
-                  onPressed: () => _diagram.currentState?.fit(),
-                  icon: const Icon(Icons.fit_screen_outlined)),
-            ]),
-          ),
-        ),
-      if (q != null)
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: 10,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: QuizCard(runner: runner, onNext: _step),
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ColoredBox(
+            color: cs.surface,
+            child: DiagramView(
+              key: _diagram,
+              program: editor.program,
+              version: editor.version,
+              viewKey: editor.loadCount,
+              editable: _editable,
+              current: runner.current,
+              error: runner.errorNode,
+              onTapHot: _onHot,
+              onTapNode: _onNode,
+              onMove: _onMove,
             ),
           ),
         ),
-      if (editor.program.body.isEmpty)
-        Positioned(
-          left: 12,
-          right: 70,
-          bottom: 12,
-          child: Center(
+        if (q == null)
+          Positioned(
+            right: 10,
+            bottom: 10,
             child: Material(
               color: context.bc.panelHi,
-              shape: RoundedRectangleBorder(borderRadius: appLook.br(12), side: BorderSide(color: cs.outlineVariant)),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(
-                      tr('Toccare il + sulla freccia per inserire il primo blocco.',
-                          'Tap the + on the arrow to insert the first block.'),
-                      textAlign: TextAlign.center),
-                  const SizedBox(height: 6),
-                  TextButton.icon(
-                    onPressed: _examples,
-                    icon: const Icon(Icons.lightbulb_outline, size: 18),
-                    label: Text(tr('Aprire un esempio', 'Open an example')),
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: appLook.br(12),
+                side: BorderSide(color: cs.outlineVariant),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: tr('Ingrandisci', 'Zoom in'),
+                    onPressed: () => _diagram.currentState?.zoom(1.25),
+                    icon: const Icon(Icons.add),
                   ),
-                ]),
+                  IconButton(
+                    tooltip: tr('Riduci', 'Zoom out'),
+                    onPressed: () => _diagram.currentState?.zoom(1 / 1.25),
+                    icon: const Icon(Icons.remove),
+                  ),
+                  IconButton(
+                    tooltip: tr('Adatta allo schermo', 'Fit to screen'),
+                    onPressed: () => _diagram.currentState?.fit(),
+                    icon: const Icon(Icons.fit_screen_outlined),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
-      if (runner.state == RunState.error && runner.errorMessage != null)
-        Positioned(
-          left: 12,
-          right: 12,
-          top: 12,
-          child: Material(
-            color: cs.errorContainer,
-            borderRadius: appLook.br(10),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-              child: Row(children: [
-                Icon(Icons.error_outline, color: cs.onErrorContainer),
-                const SizedBox(width: 10),
-                Expanded(child: Text(runner.errorMessage!, style: TextStyle(color: cs.onErrorContainer))),
-                IconButton(
-                  tooltip: tr('Chiudi', 'Close'),
-                  onPressed: () => setState(runner.reset),
-                  icon: Icon(Icons.close, color: cs.onErrorContainer),
-                ),
-              ]),
+        if (q != null)
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: 10,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: QuizCard(runner: runner, onNext: _step),
+              ),
             ),
           ),
-        ),
-    ]);
+        if (editor.program.body.isEmpty)
+          Positioned(
+            left: 12,
+            right: 70,
+            bottom: 12,
+            child: Center(
+              child: Material(
+                color: context.bc.panelHi,
+                shape: RoundedRectangleBorder(
+                  borderRadius: appLook.br(12),
+                  side: BorderSide(color: cs.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tr(
+                          'Toccare il + sulla freccia per inserire il primo blocco.',
+                          'Tap the + on the arrow to insert the first block.',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        onPressed: _examples,
+                        icon: const Icon(Icons.lightbulb_outline, size: 18),
+                        label: Text(tr('Aprire un esempio', 'Open an example')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (runner.state == RunState.error && runner.errorMessage != null)
+          Positioned(
+            left: 12,
+            right: 12,
+            top: 12,
+            child: Material(
+              color: cs.errorContainer,
+              borderRadius: appLook.br(10),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline, color: cs.onErrorContainer),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(runner.errorMessage!, style: TextStyle(color: cs.onErrorContainer)),
+                    ),
+                    IconButton(
+                      tooltip: tr('Chiudi', 'Close'),
+                      onPressed: () => setState(runner.reset),
+                      icon: Icon(Icons.close, color: cs.onErrorContainer),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _tabbedPanel({required bool phone}) {
@@ -872,71 +1000,128 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         PseudoPanel(program: editor.program, current: runner.current, version: editor.version),
       ],
     );
-    if (!phone) return Column(children: [tabs, const Divider(height: 1), Expanded(child: views)]);
-    return Column(children: [
-      Row(children: [
-        Expanded(child: tabs),
-        IconButton(
-          tooltip: _panelOpen ? tr('Riduci', 'Collapse') : tr('Apri', 'Expand'),
-          onPressed: () => setState(() => _panelOpen = !_panelOpen),
-          icon: Icon(_panelOpen ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up),
+    if (!phone) {
+      return Column(children: [tabs, const Divider(height: 1), Expanded(child: views)]);
+    }
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: tabs),
+            IconButton(
+              tooltip: _panelOpen ? tr('Riduci', 'Collapse') : tr('Apri', 'Expand'),
+              onPressed: () => setState(() => _panelOpen = !_panelOpen),
+              icon: Icon(_panelOpen ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up),
+            ),
+          ],
         ),
-      ]),
-      if (_panelOpen) ...[const Divider(height: 1), Expanded(child: views)],
-    ]);
+        if (_panelOpen) ...[const Divider(height: 1), Expanded(child: views)],
+      ],
+    );
   }
 
-  Widget _widePanel() => Column(children: [
-        _PanelTitle(tr('Console', 'Console')),
-        Expanded(flex: 3, child: ConsolePanel(runner: runner)),
-        const Divider(height: 1),
-        TabBar(
-            controller: _wideTabs,
-            dividerHeight: 0,
-            tabs: [Tab(text: tr('Variabili', 'Variables')), Tab(text: tr('Traccia', 'Trace'))]),
-        const Divider(height: 1),
-        Expanded(
-          flex: 2,
-          child: TabBarView(
-            controller: _wideTabs,
-            physics: const NeverScrollableScrollPhysics(),
-            children: [VariablesPanel(runner: runner), TracePanel(runner: runner)],
-          ),
+  Widget _widePanel() => Column(
+    children: [
+      _PanelTitle(tr('Console', 'Console')),
+      Expanded(flex: 3, child: ConsolePanel(runner: runner)),
+      const Divider(height: 1),
+      TabBar(
+        controller: _wideTabs,
+        dividerHeight: 0,
+        tabs: [
+          Tab(text: tr('Variabili', 'Variables')),
+          Tab(text: tr('Traccia', 'Trace')),
+        ],
+      ),
+      const Divider(height: 1),
+      Expanded(
+        flex: 2,
+        child: TabBarView(
+          controller: _wideTabs,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            VariablesPanel(runner: runner),
+            TracePanel(runner: runner),
+          ],
         ),
-      ]);
+      ),
+    ],
+  );
 
   PreferredSizeWidget _appBar(bool phone) {
     final cs = context.cs;
     return AppBar(
       toolbarHeight: 58,
       titleSpacing: phone ? 12 : 16,
-      title: Row(children: [
-        ExcludeSemantics(child: phone ? const PixelLogo(size: 28) : const AlgoryLogo(size: 26)),
-        SizedBox(width: phone ? 8 : 14),
-        if (!phone) Container(width: 1, height: 26, color: cs.outlineVariant, margin: const EdgeInsets.only(right: 8)),
-        Flexible(
-          child: TitleField(
-            key: ValueKey('title-${editor.loadCount}'),
-            title: _hasName ? _title : '',
-            placeholder: tr('Senza titolo', 'Untitled'),
-            enabled: true,
-            onSubmit: (t) {
-              if (t.trim() != _title || !_hasName) editor.rename(t);
-            },
+      title: Row(
+        children: [
+          ExcludeSemantics(child: phone ? const PixelLogo(size: 28) : const AlgoryLogo(size: 26)),
+          SizedBox(width: phone ? 8 : 14),
+          if (!phone) Container(width: 1, height: 26, color: cs.outlineVariant, margin: const EdgeInsets.only(right: 8)),
+          Flexible(
+            child: TitleField(
+              key: ValueKey('title-${editor.loadCount}'),
+              title: _hasName ? _title : '',
+              placeholder: tr('Senza titolo', 'Untitled'),
+              enabled: true,
+              pencil: !phone,
+              onSubmit: (t) {
+                if (t.trim() != _title || !_hasName) editor.rename(t);
+              },
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
       actions: [
         IconButton(
-            tooltip: tr('Annulla (Ctrl+Z)', 'Undo (Ctrl+Z)'),
-            onPressed: editor.canUndo && _editable ? editor.undo : null,
-            icon: const Icon(Icons.undo)),
+          tooltip: tr('Annulla (Ctrl+Z)', 'Undo (Ctrl+Z)'),
+          visualDensity: phone ? VisualDensity.compact : null,
+          onPressed: editor.canUndo && _editable ? editor.undo : null,
+          icon: const Icon(Icons.undo),
+        ),
         IconButton(
-            tooltip: tr('Ripeti (Ctrl+Y)', 'Redo (Ctrl+Y)'),
-            onPressed: editor.canRedo && _editable ? editor.redo : null,
-            icon: const Icon(Icons.redo)),
-        const SizedBox(width: 2),
-        IconButton(tooltip: tr('Menu', 'Menu'), onPressed: _menu, icon: const Icon(Icons.menu)),
+          tooltip: tr('Ripeti (Ctrl+Y)', 'Redo (Ctrl+Y)'),
+          visualDensity: phone ? VisualDensity.compact : null,
+          onPressed: editor.canRedo && _editable ? editor.redo : null,
+          icon: const Icon(Icons.redo),
+        ),
+        if (!phone) Container(width: 1, height: 24, color: cs.outlineVariant, margin: const EdgeInsets.symmetric(horizontal: 8)),
+        // Language and theme always at hand, as in Basil.
+        Tooltip(
+          message: tr('Lingua: italiano', 'Language: English'),
+          child: TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: Size(phone ? 36 : 44, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: () => switchLang(context, s.lang == 'it' ? 'en' : 'it'),
+            child: Text(s.lang == 'it' ? 'IT' : 'EN', style: labelStyle(size: 13, color: cs.primary)),
+          ),
+        ),
+        Builder(
+          builder: (btn) => IconButton(
+            tooltip: tr('Tema chiaro/scuro', 'Light/dark theme'),
+            visualDensity: phone ? VisualDensity.compact : null,
+            onPressed: () => switchTheme(btn, context.isDark ? ThemeMode.light : ThemeMode.dark, from: centerOf(btn)),
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              transitionBuilder: (c, a) => RotationTransition(
+                turns: Tween(begin: .75, end: 1.0).animate(a),
+                child: FadeTransition(opacity: a, child: c),
+              ),
+              child: Icon(context.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, key: ValueKey(context.isDark)),
+            ),
+          ),
+        ),
+        if (!phone) IconButton(tooltip: tr('Impostazioni', 'Settings'), onPressed: _openSettings, icon: const Icon(Icons.tune)),
+        Builder(
+          builder: (b) => IconButton(
+            tooltip: tr('Menu', 'Menu'),
+            visualDensity: phone ? VisualDensity.compact : null,
+            onPressed: () => _menu(b),
+            icon: const Icon(Icons.menu),
+          ),
+        ),
         const SizedBox(width: 6),
       ],
     );
@@ -944,72 +1129,86 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final w = c.maxWidth;
-      final phone = w < 760;
-      final wide = w >= 1180;
-      Widget body;
-      if (wide) {
-        body = Row(children: [
-          Expanded(child: _diagramArea(false)),
-          const VerticalDivider(width: 1),
-          SizedBox(
-            width: 330,
-            child: Column(children: [
-              _PanelTitle(tr('Pseudocodice', 'Pseudocode')),
-              Expanded(child: PseudoPanel(program: editor.program, current: runner.current, version: editor.version)),
-            ]),
-          ),
-          const VerticalDivider(width: 1),
-          SizedBox(width: 380, child: _widePanel()),
-        ]);
-      } else if (!phone) {
-        body = Row(children: [
-          Expanded(child: _diagramArea(false)),
-          const VerticalDivider(width: 1),
-          SizedBox(width: 360, child: _tabbedPanel(phone: false)),
-        ]);
-      } else {
-        // Phone: while a program runs the panel takes less room, so the
-        // diagram with the highlighted block stays readable.
-        final share = runner.isActive && runner.state != RunState.waitingInput ? .34 : .42;
-        final panelH = _panelOpen ? c.maxHeight * share : 48.0;
-        body = Column(children: [
-          Expanded(child: _diagramArea(true)),
-          const Divider(height: 1),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            height: panelH,
-            child: _tabbedPanel(phone: true),
-          ),
-        ]);
-      }
-      return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () => _editable ? editor.undo() : null,
-          const SingleActivator(LogicalKeyboardKey.keyY, control: true): () => _editable ? editor.redo() : null,
-          const SingleActivator(LogicalKeyboardKey.keyS, control: true): _saveFile,
-          const SingleActivator(LogicalKeyboardKey.keyP, control: true): _exportPdf,
-          const SingleActivator(LogicalKeyboardKey.keyO, control: true): () => _editable ? _open() : null,
-          const SingleActivator(LogicalKeyboardKey.f5): _run,
-          const SingleActivator(LogicalKeyboardKey.f10): _step,
-        },
-        child: Focus(
-          autofocus: true,
-          child: Scaffold(
-            appBar: _appBar(phone),
-            body: SafeArea(
-              top: false,
-              child: Column(children: [
-                _runBar(phone),
-                Expanded(child: body),
-              ]),
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth;
+        final phone = w < 760;
+        final wide = w >= 1180;
+        Widget body;
+        if (wide) {
+          body = Row(
+            children: [
+              Expanded(child: _diagramArea(false)),
+              const VerticalDivider(width: 1),
+              SizedBox(
+                width: 330,
+                child: Column(
+                  children: [
+                    _PanelTitle(tr('Pseudocodice', 'Pseudocode')),
+                    Expanded(
+                      child: PseudoPanel(program: editor.program, current: runner.current, version: editor.version),
+                    ),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              SizedBox(width: 380, child: _widePanel()),
+            ],
+          );
+        } else if (!phone) {
+          body = Row(
+            children: [
+              Expanded(child: _diagramArea(false)),
+              const VerticalDivider(width: 1),
+              SizedBox(width: 360, child: _tabbedPanel(phone: false)),
+            ],
+          );
+        } else {
+          // Phone: while a program runs the panel takes less room, so the
+          // diagram with the highlighted block stays readable.
+          final share = runner.isActive && runner.state != RunState.waitingInput ? .34 : .42;
+          final panelH = _panelOpen ? c.maxHeight * share : 48.0;
+          body = Column(
+            children: [
+              Expanded(child: _diagramArea(true)),
+              const Divider(height: 1),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                height: panelH,
+                child: _tabbedPanel(phone: true),
+              ),
+            ],
+          );
+        }
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () => _editable ? editor.undo() : null,
+            const SingleActivator(LogicalKeyboardKey.keyY, control: true): () => _editable ? editor.redo() : null,
+            const SingleActivator(LogicalKeyboardKey.keyS, control: true): _saveFile,
+            const SingleActivator(LogicalKeyboardKey.keyP, control: true): _exportPdf,
+            const SingleActivator(LogicalKeyboardKey.keyO, control: true): () => _editable ? _open() : null,
+            const SingleActivator(LogicalKeyboardKey.f5): _run,
+            const SingleActivator(LogicalKeyboardKey.f10): _step,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              appBar: _appBar(phone),
+              body: SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    _runBar(phone),
+                    Expanded(child: body),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -1023,12 +1222,12 @@ class _PanelTitle extends StatelessWidget {
       height: 44,
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant))),
-      child: Row(children: [
-        Text('>', style: pixelStyle(size: 12, color: cs.primary)),
-        const SizedBox(width: 8),
-        Text(text.toUpperCase(), style: pixelStyle(size: 11, color: cs.onSurfaceVariant)),
-      ]),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: Row(
+        children: [Text(text.toUpperCase(), style: labelStyle(color: cs.onSurfaceVariant))],
+      ),
     );
   }
 }
@@ -1036,7 +1235,15 @@ class _PanelTitle extends StatelessWidget {
 /// The program's title in the app bar: tap to rename it in place.
 /// The new title is also the name of the saved file.
 class TitleField extends StatefulWidget {
-  const TitleField({super.key, required this.title, required this.placeholder, required this.onSubmit, this.enabled = true});
+  const TitleField({
+    super.key,
+    required this.title,
+    required this.placeholder,
+    required this.onSubmit,
+    this.enabled = true,
+    this.pencil = true,
+  });
+  final bool pencil; // the small pencil after the title (no room on a phone)
   final String title;
   final String placeholder;
   final bool enabled;
@@ -1117,23 +1324,28 @@ class _TitleFieldState extends State<TitleField> {
         borderRadius: appLook.br(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(
-              child: Text(
-                empty ? widget.placeholder : widget.title,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: kSans,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: empty ? cs.onSurfaceVariant : cs.onSurface,
-                  fontStyle: empty ? FontStyle.italic : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  empty ? widget.placeholder : widget.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: kSans,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: empty ? cs.onSurfaceVariant : cs.onSurface,
+                    fontStyle: empty ? FontStyle.italic : null,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Icon(Icons.edit_outlined, size: 15, color: cs.onSurfaceVariant),
-          ]),
+              if (widget.pencil) ...[
+                const SizedBox(width: 6),
+                Icon(Icons.edit_outlined, size: 15, color: cs.onSurfaceVariant),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1147,49 +1359,92 @@ void showHelp(BuildContext context) {
     builder: (c) {
       final cs = c.cs;
       Widget item(IconData icon, String title, String body) => Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 36, child: Icon(icon, color: cs.primary, size: 22)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 36, child: Icon(icon, color: cs.primary, size: 22)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 3),
                   Text(body, style: TextStyle(color: cs.onSurfaceVariant, height: 1.4)),
-                ]),
+                ],
               ),
-            ]),
-          );
+            ),
+          ],
+        ),
+      );
       return SheetBody(
         title: tr('Come si usa', 'How to use it'),
         subtitle: tr('Diagrammi di flusso da costruire ed eseguire nel browser', 'Flowcharts to build and run in the browser'),
         leading: const PixelLogo(size: 28),
         children: [
-          item(Icons.add_circle_outline, tr('Inserire un blocco', 'Insert a block'),
-              tr('Toccare un + su una freccia e scegliere il blocco.', 'Tap a + on an arrow and choose the block.')),
-          item(Icons.touch_app_outlined, tr('Modificare, copiare, eliminare', 'Edit, copy, delete'),
-              tr('Toccare un blocco per aprire il suo menu.', 'Tap a block to open its menu.')),
-          item(Icons.pan_tool_alt_outlined, tr('Spostare un blocco', 'Move a block'),
-              tr('Tenere premuto il blocco e trascinarlo su un +.', 'Hold the block and drag it onto a +.')),
-          item(Icons.open_with, tr('Muoversi nel diagramma', 'Move around the diagram'),
-              tr('Trascinare per spostarsi, due dita o Ctrl + rotella per lo zoom. Il pulsante in basso a destra rimette tutto in vista.',
-                  'Drag to move, pinch or Ctrl + wheel to zoom. The button at the bottom right brings everything back into view.')),
-          item(Icons.play_arrow, tr('Esegui e Passo', 'Run and Step'),
-              tr('Esegui fa girare tutto il programma. Passo esegue un blocco alla volta e mostra le variabili.',
-                  'Run runs the whole program. Step runs one block at a time and shows the variables.')),
-          item(Icons.psychology_alt_outlined, tr('Prevedi il risultato', 'Predict the result'),
-              tr('Dal pulsante a destra nella barra di esecuzione. Con Passo, prima di ogni blocco si indovina il valore della variabile o se la condizione è vera.',
-                  'From the button on the right of the run bar. With Step, before each block you guess the value of the variable or whether the condition is true.')),
-          item(Icons.download, tr('Salvare e consegnare', 'Save and hand in'),
-              tr('Dal menu, «Salva file» scarica un file .fprg da caricare su Classroom. Il titolo in alto è il nome del file.',
-                  'From the menu, «Save file» downloads a .fprg file to upload to Classroom. The title at the top is the file name.')),
-          item(Icons.shield_outlined, tr('Privacy', 'Privacy'),
-              tr('Niente account, niente pubblicità, niente statistiche. I programmi restano in questo browser e nei file che si salvano.',
-                  'No account, no ads, no statistics. Programs stay in this browser and in the files you save.')),
+          item(
+            Icons.add_circle_outline,
+            tr('Inserire un blocco', 'Insert a block'),
+            tr('Toccare un + su una freccia e scegliere il blocco.', 'Tap a + on an arrow and choose the block.'),
+          ),
+          item(
+            Icons.touch_app_outlined,
+            tr('Modificare, copiare, eliminare', 'Edit, copy, delete'),
+            tr('Toccare un blocco per aprire il suo menu.', 'Tap a block to open its menu.'),
+          ),
+          item(
+            Icons.pan_tool_alt_outlined,
+            tr('Spostare un blocco', 'Move a block'),
+            tr('Tenere premuto il blocco e trascinarlo su un +.', 'Hold the block and drag it onto a +.'),
+          ),
+          item(
+            Icons.open_with,
+            tr('Muoversi nel diagramma', 'Move around the diagram'),
+            tr(
+              'Trascinare per spostarsi, due dita o Ctrl + rotella per lo zoom. Il pulsante in basso a destra rimette tutto in vista.',
+              'Drag to move, pinch or Ctrl + wheel to zoom. The button at the bottom right brings everything back into view.',
+            ),
+          ),
+          item(
+            Icons.play_arrow,
+            tr('Esegui e Passo', 'Run and Step'),
+            tr(
+              'Esegui fa girare tutto il programma. Passo esegue un blocco alla volta e mostra le variabili.',
+              'Run runs the whole program. Step runs one block at a time and shows the variables.',
+            ),
+          ),
+          item(
+            Icons.psychology_alt_outlined,
+            tr('Prevedi il risultato', 'Predict the result'),
+            tr(
+              'Dal pulsante a destra nella barra di esecuzione. Con Passo, prima di ogni blocco si indovina il valore della variabile o se la condizione è vera.',
+              'From the button on the right of the run bar. With Step, before each block you guess the value of the variable or whether the condition is true.',
+            ),
+          ),
+          item(
+            Icons.download,
+            tr('Salvare e consegnare', 'Save and hand in'),
+            tr(
+              'Dal menu, «Salva file» scarica un file .fprg da caricare su Classroom. Il titolo in alto è il nome del file.',
+              'From the menu, «Save file» downloads a .fprg file to upload to Classroom. The title at the top is the file name.',
+            ),
+          ),
+          item(
+            Icons.shield_outlined,
+            tr('Privacy', 'Privacy'),
+            tr(
+              'Niente account, niente pubblicità, niente statistiche. I programmi restano in questo browser e nei file che si salvano.',
+              'No account, no ads, no statistics. Programs stay in this browser and in the files you save.',
+            ),
+          ),
           const Divider(height: 8),
           const SizedBox(height: 12),
           Text(
-            tr('$kAppName è un progetto indipendente. Versione $kAppVersion.', '$kAppName is an independent project. Version $kAppVersion.'),
+            tr(
+              '$kAppName è un progetto indipendente. Versione $kAppVersion.',
+              '$kAppName is an independent project. Version $kAppVersion.',
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
@@ -1213,36 +1468,57 @@ class _PredictExample extends StatelessWidget {
         borderRadius: appLook.br(12),
         border: Border.all(color: cs.primary.withValues(alpha: .5)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text(tr('ESEMPIO', 'EXAMPLE'), style: pixelStyle(size: 10, color: cs.primary)),
-          const Spacer(),
-          Text(tr('x vale 3', 'x is 3'), style: monoStyle(size: 12, color: cs.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: 8),
-        Text.rich(TextSpan(children: [
-          TextSpan(text: tr('Prossimo blocco ', 'Next block ')),
-          TextSpan(text: 'x = x + 1', style: code),
-        ])),
-        const SizedBox(height: 4),
-        Text.rich(TextSpan(children: [
-          TextSpan(text: tr('Quanto varrà ', 'What will ')),
-          TextSpan(text: 'x', style: code),
-          TextSpan(text: tr(' dopo questo blocco?', ' be after this block?')),
-        ])),
-        const SizedBox(height: 8),
-        Row(children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(border: Border.all(color: cs.outline), borderRadius: appLook.br(6)),
-            child: Text('4', style: monoStyle(size: 14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(tr('ESEMPIO', 'EXAMPLE'), style: labelStyle(size: 11, color: cs.primary)),
+              const Spacer(),
+              Text(tr('x vale 3', 'x is 3'), style: monoStyle(size: 12, color: cs.onSurfaceVariant)),
+            ],
           ),
-          const SizedBox(width: 10),
-          Icon(Icons.check_circle, color: bc.ok, size: 20),
-          const SizedBox(width: 6),
-          Text(tr('Giusto!', 'Right!'), style: TextStyle(fontWeight: FontWeight.w700, color: bc.ok)),
-        ]),
-      ]),
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: tr('Prossimo blocco ', 'Next block ')),
+                TextSpan(text: 'x = x + 1', style: code),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: tr('Quanto varrà ', 'What will ')),
+                TextSpan(text: 'x', style: code),
+                TextSpan(text: tr(' dopo questo blocco?', ' be after this block?')),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: cs.outline),
+                  borderRadius: appLook.br(6),
+                ),
+                child: Text('4', style: monoStyle(size: 14)),
+              ),
+              const SizedBox(width: 10),
+              Icon(Icons.check_circle, color: bc.ok, size: 20),
+              const SizedBox(width: 6),
+              Text(
+                tr('Giusto!', 'Right!'),
+                style: TextStyle(fontWeight: FontWeight.w700, color: bc.ok),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

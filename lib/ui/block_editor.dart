@@ -486,7 +486,7 @@ Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard, String? 
               for (final (it, en, list) in _groups) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
-                  child: Text(tr(it, en).toUpperCase(), style: pixelStyle(size: 10, color: cs.primary)),
+                  child: Text(tr(it, en).toUpperCase(), style: labelStyle(size: 11, color: cs.primary)),
                 ),
                 LayoutBuilder(builder: (context, c) {
                   final cols = c.maxWidth > 520 ? 4 : 2;

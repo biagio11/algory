@@ -152,7 +152,7 @@ ThemeData buildTheme(Brightness b, [Look? lk]) {
   TextStyle? px(TextStyle? s, double size) => s?.copyWith(
       fontFamily: titleFont,
       fontFamilyFallback: kFallback,
-      fontSize: size * tf,
+      fontSize: look.titleFont == 'pixel' ? pixelSize(size) : size * tf,
       fontWeight: look.titleFont == 'mono' || look.titleFont == 'sans' ? FontWeight.w800 : null,
       letterSpacing: 0.5,
       height: 1.25);
@@ -326,6 +326,20 @@ ThemeData buildTheme(Brightness b, [Look? lk]) {
   );
 }
 
+/// Silkscreen is drawn on a grid of 8 per em: at other sizes its pixels fall
+/// between screen pixels and it looks blurred, so sizes snap to 8, 16, 24...
+double pixelSize(double size) => (size / 8).round().clamp(1, 12) * 8.0;
+
+/// Small headings (sections, labels on cards): crisp at any size.
+TextStyle labelStyle({double size = 11.5, Color? color}) => TextStyle(
+      fontFamily: kSans,
+      fontFamilyFallback: kFallback,
+      fontSize: size,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.1,
+      color: color,
+    );
+
 /// Font family for a font id chosen in personalisation.
 String fontFor(String id) => switch (id) {
       'term' => kTerm,
@@ -368,7 +382,7 @@ TextStyle pixelStyle({double size = 14, Color? color, FontWeight? weight}) {
   return TextStyle(
     fontFamily: fontFor(id),
     fontFamilyFallback: kFallback,
-    fontSize: size * titleScale(id),
+    fontSize: id == 'pixel' ? pixelSize(size) : size * titleScale(id),
     color: color,
     fontWeight: weight ?? (id == 'mono' || id == 'sans' ? FontWeight.w800 : null),
     letterSpacing: 0.6,

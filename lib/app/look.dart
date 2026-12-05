@@ -34,7 +34,7 @@ class Look {
     this.pureBlack = false,
     this.corners = 1,
     this.titleFont = 'pixel',
-    this.bodyFont = 'mono',
+    this.bodyFont = 'sans',
     this.diagramFont = 'sans',
     this.textScale = 1.0,
     this.canvas = 'dots',

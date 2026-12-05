@@ -17,7 +17,7 @@ import 'widgets/theme_reveal.dart';
 
 Widget _section(BuildContext context, String t) => Padding(
   padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
-  child: Text(t.toUpperCase(), style: pixelStyle(size: 11, color: context.cs.primary)),
+  child: Text(t.toUpperCase(), style: labelStyle(color: context.cs.primary)),
 );
 
 Widget _label(String t) => Padding(
@@ -84,7 +84,7 @@ class SettingsScreen extends StatelessWidget {
                     title: Text(tr('Personalizza', 'Personalise'), style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text(tr('Colori, blocchi, frecce, caratteri, forme', 'Colours, blocks, arrows, fonts, shapes')),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PersonalizeScreen())),
+                    onTap: () => openPage<void>(context, const PersonalizeScreen()),
                   ),
                   SwitchListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -131,7 +131,7 @@ class SettingsScreen extends StatelessWidget {
                     context,
                     Icons.description_outlined,
                     tr('Licenze', 'Licences'),
-                    () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LicencesScreen())),
+                    () => openPage<void>(context, const LicencesScreen()),
                   ),
                   _tile(context, Icons.delete_forever_outlined, tr('Cancella tutti i dati', 'Delete all data'), () async {
                     final ok = await confirmSheet(
@@ -621,7 +621,7 @@ class _HueSlider extends StatelessWidget {
 
 /// Opens the privacy policy or the terms as a page.
 void openLegal(BuildContext context, LegalDoc Function() doc) {
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LegalScreen(doc: doc)));
+  openPage<void>(context, LegalScreen(doc: doc));
 }
 
 class LegalScreen extends StatelessWidget {

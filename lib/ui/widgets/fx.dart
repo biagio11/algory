@@ -67,11 +67,8 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
       decoration: border ? BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant))) : null,
       child: Row(children: [
-        Text('>', style: pixelStyle(size: 12, color: cs.primary)),
-        const SizedBox(width: 8),
         Expanded(
-          child: Text(title.toUpperCase(),
-              overflow: TextOverflow.ellipsis, style: pixelStyle(size: 11, color: cs.onSurfaceVariant)),
+          child: Text(title.toUpperCase(), overflow: TextOverflow.ellipsis, style: labelStyle(color: cs.onSurfaceVariant)),
         ),
         ?trailing,
       ]),

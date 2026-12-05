@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 
@@ -22,8 +21,8 @@ class AppSettings extends ChangeNotifier {
   Look look = const Look();
 
   void load() {
-    final sys = PlatformDispatcher.instance.locale.languageCode;
-    lang = storageGet('algory.lang') ?? (sys == 'en' ? 'en' : 'it');
+    // Italian unless the user chose English.
+    lang = storageGet('algory.lang') ?? 'it';
     if (lang != 'it' && lang != 'en') lang = 'it';
     appLang = lang;
     themeMode = switch (storageGet('algory.theme')) {

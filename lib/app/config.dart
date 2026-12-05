@@ -2,7 +2,7 @@
 library;
 
 const String kAppName = 'Algory';
-const String kAppVersion = '1.3.0';
+const String kAppVersion = '1.3.1';
 const String kSiteUrl = 'https://algory.netlify.app';
 const String kRepoUrl = 'https://github.com/biagio11/algory';
 const String kIssuesUrl = 'https://github.com/biagio11/algory/issues';
