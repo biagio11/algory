@@ -14,19 +14,22 @@ Pensata per chi a scuola non può installare programmi per Windows.
 - **Esecuzione** con console, velocità regolabile e **passo passo** con il blocco evidenziato,
   tabella delle **variabili** (gli array come caselle numerate) e **tabella di traccia**
   (si copia e si incolla in un foglio di calcolo).
-- **Domande nel passo passo**: prima di un'assegnazione si indovina il valore, prima di una
-  condizione se è vera o falsa, con il punteggio.
+- **Prevedi il risultato**: con Passo, prima di un'assegnazione si indovina il valore, prima di
+  una condizione se è vera o falsa, con il punteggio.
 - **Pseudocodice** accanto al diagramma.
-- **File .fprg**: apre e salva lo stesso formato XML di Flowgorithm, così i file si scambiano.
+- **File .fprg**: apre e salva file in formato .fprg (XML), per compatibilità.
   Il titolo in alto è il nome del file. Il programma aperto resta salvato nel browser.
 - **Esporta** in PDF (diagramma, pseudocodice, console, variabili, traccia) e in PNG.
 - **Personalizzazione** come in [Basil](https://github.com/biagio11/basil): palette, tema chiaro
-  e scuro, caratteri, colori dei blocchi (classici, vivaci o del tema), italiano e inglese.
+  e scuro, caratteri, colori e dimensione dei blocchi, frecce, spessore delle linee, spazio tra i
+  blocchi, italiano e inglese.
 
 Niente account, niente statistiche, niente cookie: tutto gira nel browser e nessun dato esce dal
 dispositivo. Font e motore Flutter sono serviti dallo stesso sito.
 
-Algory è un progetto indipendente, non collegato a Flowgorithm.
+Algory è un progetto indipendente.
+
+[Informativa sulla privacy](https://algory.netlify.app/privacy.html) · [Termini di utilizzo](https://algory.netlify.app/terms.html)
 
 ## Segnalazioni
 
@@ -53,7 +56,8 @@ node tool/serve.mjs 8090
 Per pubblicare: `netlify deploy --dir build/web --prod`. In alternativa `netlify.toml` lancia
 `build_netlify.sh`, che scarica Flutter e compila su Netlify.
 
-Le icone si rifanno con `python tool/make_icons.py` (serve Pillow).
+Le pagine `web/privacy.html` e `web/terms.html` si rifanno con `dart run tool/gen_legal.dart`
+(stesso testo dell'app, in `lib/content/legal.dart`). Le icone si rifanno con `python tool/make_icons.py` (serve Pillow).
 
 ## Licenze
 

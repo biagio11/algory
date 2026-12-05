@@ -19,4 +19,5 @@ flutter config --no-analytics >/dev/null 2>&1 || true
 flutter config --enable-web >/dev/null 2>&1 || true
 flutter precache --web
 flutter pub get
+dart run tool/gen_legal.dart
 flutter build web --release --csp --no-web-resources-cdn --no-source-maps --no-wasm-dry-run

@@ -40,6 +40,10 @@ class Look {
     this.canvas = 'dots',
     this.blocks = 'classic',
     this.glow = true,
+    this.arrow = 'solid',
+    this.lineWidth = 'normal',
+    this.spacing = 'normal',
+    this.blockSize = 'm',
   });
 
   final String palette; // a Palette id or 'custom'
@@ -53,6 +57,19 @@ class Look {
   final String canvas; // dots | grid | none
   final String blocks; // classic | color | tone
   final bool glow;
+  final String arrow; // solid | open | small
+  final String lineWidth; // thin | normal | thick
+  final String spacing; // compact | normal | wide
+  final String blockSize; // s | m | l
+
+  /// Thickness of the connecting lines in the diagram.
+  double get lineW => switch (lineWidth) { 'thin' => 1.2, 'thick' => 2.5, _ => 1.7 };
+
+  /// Vertical room between two blocks.
+  double get gapY => switch (spacing) { 'compact' => 34.0, 'wide' => 60.0, _ => 46.0 };
+
+  /// Text size in the blocks.
+  double get blockText => switch (blockSize) { 's' => 12.5, 'l' => 16.0, _ => 14.0 };
 
   Palette? get preset {
     for (final p in kPalettes) {
@@ -92,6 +109,10 @@ class Look {
     String? canvas,
     String? blocks,
     bool? glow,
+    String? arrow,
+    String? lineWidth,
+    String? spacing,
+    String? blockSize,
   }) =>
       Look(
         palette: palette ?? this.palette,
@@ -105,6 +126,10 @@ class Look {
         canvas: canvas ?? this.canvas,
         blocks: blocks ?? this.blocks,
         glow: glow ?? this.glow,
+        arrow: arrow ?? this.arrow,
+        lineWidth: lineWidth ?? this.lineWidth,
+        spacing: spacing ?? this.spacing,
+        blockSize: blockSize ?? this.blockSize,
       );
 
   Map<String, Object> toJson() => {
@@ -119,6 +144,10 @@ class Look {
         'cv': canvas,
         'bl': blocks,
         'gl': glow,
+        'ar': arrow,
+        'lw': lineWidth,
+        'sp': spacing,
+        'bs': blockSize,
       };
 
   /// Reads saved values, falling back to defaults for anything odd.
@@ -147,6 +176,10 @@ class Look {
       canvas: pick<String>('cv', d.canvas, const {'dots', 'grid', 'none'}.contains),
       blocks: pick<String>('bl', d.blocks, const {'classic', 'color', 'tone'}.contains),
       glow: pick<bool>('gl', d.glow, (_) => true),
+      arrow: pick<String>('ar', d.arrow, const {'solid', 'open', 'small'}.contains),
+      lineWidth: pick<String>('lw', d.lineWidth, const {'thin', 'normal', 'thick'}.contains),
+      spacing: pick<String>('sp', d.spacing, const {'compact', 'normal', 'wide'}.contains),
+      blockSize: pick<String>('bs', d.blockSize, const {'s', 'm', 'l'}.contains),
     );
   }
 

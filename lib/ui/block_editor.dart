@@ -1,4 +1,4 @@
-/// Dialogs to fill in a block, the block palette and the block menu.
+/// The sheets to fill in a block, choose a new one and act on one.
 library;
 
 import 'package:flutter/material.dart';
@@ -9,11 +9,12 @@ import '../app/theme.dart';
 import '../engine/expr.dart';
 import '../model/program.dart';
 import 'diagram.dart';
+import 'widgets/sheet.dart';
 
 /// Opens the form for [original] and returns the edited copy, or null.
 Future<Node?> editBlock(BuildContext context, Node original, List<String> vars, {bool isNew = false}) {
-  return showDialog<Node>(
-    context: context,
+  return showSheet<Node>(
+    context,
     builder: (_) => _BlockDialog(node: original.clone(), vars: vars, isNew: isNew),
   );
 }
@@ -344,26 +345,12 @@ class _BlockDialogState extends State<_BlockDialog> {
   Widget build(BuildContext context) {
     final kind = kindOf(n);
     final (_, stroke) = BlockColors.of(kind, Theme.of(context).colorScheme);
-    return AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-      title: Row(children: [
-        BlockIcon(kind: kind, color: stroke),
-        const SizedBox(width: 10),
-        Text(blockName(n)),
-      ]),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(height: 8),
-            ..._content(),
-          ]),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annulla', 'Cancel'))),
-        FilledButton(onPressed: _save, child: Text(widget.isNew ? tr('Inserisci', 'Insert') : 'OK')),
-      ],
+    return SheetBody(
+      title: blockName(n),
+      subtitle: widget.isNew ? tr('Nuovo blocco', 'New block') : tr('Modifica il blocco', 'Edit the block'),
+      leading: BlockIcon(kind: kind, color: stroke),
+      actions: SheetActions(ok: widget.isNew ? tr('Inserisci', 'Insert') : tr('Salva', 'Save'), onOk: _save),
+      children: _content(),
     );
   }
 }
@@ -465,30 +452,21 @@ final _groups = <(String, String, List<_Choice>)>[
 /// Asks which block to insert. Returns a new block, or the pasted one.
 /// [where] says where it goes ("dopo …"), shown under the title.
 Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard, String? where}) {
-  return showModalBottomSheet<(Node, bool)>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 720),
+  return showSheet<(Node, bool)>(
+    context,
+    wide: true,
     builder: (context) {
       final cs = Theme.of(context).colorScheme;
-      final h = MediaQuery.sizeOf(context).height;
-      return ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: h * .86),
-        child: SafeArea(
+      return SafeArea(
+          top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            padding: kSheetPad,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                Text('>', style: pixelStyle(size: 13, color: cs.primary)),
-                const SizedBox(width: 8),
-                Text(tr('INSERISCI UN BLOCCO', 'INSERT A BLOCK'), style: pixelStyle(size: 12, color: cs.onSurface)),
-              ]),
-              if (where != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, left: 2),
-                  child: Text(where, style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
-                ),
+              SheetHeader(
+                title: tr('Inserisci un blocco', 'Insert a block'),
+                subtitle: where,
+                leading: Icon(Icons.add_circle_outline, color: cs.primary),
+              ),
               const SizedBox(height: 10),
               if (clipboard != null)
                 Padding(
@@ -531,7 +509,6 @@ Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard, String? 
               ]),
             ]),
           ),
-        ),
       );
     },
   );
@@ -578,10 +555,8 @@ String _short(String s) => s.length > 30 ? '${s.substring(0, 30)}…' : s;
 enum BlockAction { edit, up, down, copy, cut, duplicate, delete }
 
 Future<BlockAction?> blockMenu(BuildContext context, Node n, {required bool canUp, required bool canDown}) {
-  return showModalBottomSheet<BlockAction>(
-    context: context,
-    showDragHandle: true,
-    constraints: const BoxConstraints(maxWidth: 560),
+  return showSheet<BlockAction>(
+    context,
     builder: (context) {
       final cs = Theme.of(context).colorScheme;
       final kind = kindOf(n);
@@ -611,27 +586,17 @@ Future<BlockAction?> blockMenu(BuildContext context, Node n, {required bool canU
             ),
           );
       return SafeArea(
+        top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: kSheetPad,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
-              child: Row(children: [
-                BlockIcon(kind: kind, color: stroke, size: 24),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(blockName(n), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                    Text(blockText(n), style: monoStyle(size: 13, color: cs.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  ]),
-                ),
-              ]),
-            ),
+            SheetHeader(title: blockName(n), subtitle: blockText(n), leading: BlockIcon(kind: kind, color: stroke, size: 24)),
+            const SizedBox(height: 14),
             if (n is! UnknownNode)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                   onPressed: () => Navigator.pop(context, BlockAction.edit),
                   icon: const Icon(Icons.edit_outlined),
                   label: Text(tr('Modifica', 'Edit')),

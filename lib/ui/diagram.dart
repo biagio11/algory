@@ -68,8 +68,9 @@ ShapeKind kindOf(Node n) => switch (n) {
     };
 
 /// Text style of the diagram for the chosen font.
-TextStyle diagramStyle(Color color, {double size = 14}) {
+TextStyle diagramStyle(Color color, {double? size}) {
   final f = appLook.diagramFont;
+  size ??= appLook.blockText;
   return TextStyle(
     fontFamily: switch (f) { 'mono' => kMono, 'term' => kTerm, _ => kSans },
     fontFamilyFallback: kFallback,
@@ -89,8 +90,9 @@ class DiagramLayout {
   final rects = Map<Node, Rect>.identity();
   Size size = Size.zero;
 
-  static const gap = 46.0;
-  static const top = 22.0;
+  // Room between blocks, from Personalizza.
+  final double gap = appLook.gapY;
+  late final double top = gap * .48;
   static const margin = 32.0;
 
   final Color textColor;
@@ -104,13 +106,14 @@ class DiagramLayout {
     final m = _seq(p.body);
     final l = math.max(70.0, m.l), r = math.max(70.0, m.r);
     final cx = margin + l;
+    final k = appLook.blockText / 14, tw = 110 * k, th = 40 * k;
     var y = margin;
-    shapes.add(DShape(Rect.fromLTWH(cx - 55, y, 110, 40), ShapeKind.terminal, null, start));
-    y += 40;
+    shapes.add(DShape(Rect.fromLTWH(cx - tw / 2, y, tw, th), ShapeKind.terminal, null, start));
+    y += th;
     _placeSeq(p.body, cx, y, true);
     y += m.h;
-    shapes.add(DShape(Rect.fromLTWH(cx - 55, y, 110, 40), ShapeKind.terminal, null, end));
-    y += 40 + margin;
+    shapes.add(DShape(Rect.fromLTWH(cx - tw / 2, y, tw, th), ShapeKind.terminal, null, end));
+    y += th + margin;
     size = Size(l + r + margin * 2, y);
   }
 
@@ -120,10 +123,10 @@ class DiagramLayout {
       TextPainter(text: span, textAlign: align, textDirection: TextDirection.ltr, maxLines: 6, ellipsis: '…')
         ..layout(maxWidth: maxW);
 
-  TextPainter _terminal(String s) => _tp(TextSpan(text: s, style: _style.copyWith(fontWeight: FontWeight.w700)), 100);
+  TextPainter _terminal(String s) => _tp(TextSpan(text: s, style: _style.copyWith(fontWeight: FontWeight.w700)), 100 * appLook.blockText / 14);
 
   TextPainter _label(String s, Color c) => _tp(
-      TextSpan(text: s, style: diagramStyle(c, size: 11.5).copyWith(fontWeight: FontWeight.w700)), 90);
+      TextSpan(text: s, style: diagramStyle(c, size: appLook.blockText * .82).copyWith(fontWeight: FontWeight.w700)), 90);
 
   TextSpan _kw(String kw, String rest) => TextSpan(style: _style, children: [
         TextSpan(text: kw, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -147,7 +150,7 @@ class DiagramLayout {
             final t = _tp(_kw('${tr('Scrivi', 'Output')} ', blockText(n)), maxW);
             return (Size(math.max(130, t.width + 56), math.max(42, t.height + 20)), t, kind);
           case CommentNode():
-            final t = _tp(TextSpan(text: n.text, style: _style.copyWith(fontStyle: FontStyle.italic, fontSize: 13)), 260,
+            final t = _tp(TextSpan(text: n.text, style: _style.copyWith(fontStyle: FontStyle.italic, fontSize: appLook.blockText * .93)), 260,
                 align: TextAlign.left);
             return (Size(math.max(100, t.width + 26), t.height + 18), t, kind);
           case IfNode() || WhileNode() || DoNode():
@@ -450,7 +453,7 @@ class DiagramPainter extends CustomPainter {
       final c = l.kind == PathKind.loopBack ? loopColor : lineColor;
       final lp = Paint()
         ..color = c
-        ..strokeWidth = l.kind == PathKind.loopBack ? 2.2 : 1.7
+        ..strokeWidth = appLook.lineW + (l.kind == PathKind.loopBack ? .5 : 0)
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round;
@@ -479,7 +482,7 @@ class DiagramPainter extends CustomPainter {
     }
     final dp = Paint()..color = lineColor;
     for (final d in layout.dots) {
-      canvas.drawCircle(d, 3.6, dp);
+      canvas.drawCircle(d, 2.4 + appLook.lineW * .7, dp);
     }
 
     for (final sh in layout.shapes) {
@@ -623,17 +626,51 @@ class DiagramPainter extends CustomPainter {
     }
   }
 
+  /// The arrow head at [b], pointing from [a]. Its style and size follow
+  /// Personalizza; the tip stops just short of the block border.
   void _arrow(Canvas canvas, Offset a, Offset b, Color c) {
     final d = b - a;
     if (d.distance == 0) return;
     final dir = d / d.distance;
     final n = Offset(-dir.dy, dir.dx);
-    final tri = Path()
-      ..moveTo(b.dx, b.dy)
-      ..lineTo((b - dir * 9 + n * 5).dx, (b - dir * 9 + n * 5).dy)
-      ..lineTo((b - dir * 9 - n * 5).dx, (b - dir * 9 - n * 5).dy)
+    final w = appLook.lineW;
+    final tip = b - dir * (w * .5);
+    final (len, half) = switch (appLook.arrow) {
+      'small' => (5.5 + w * 1.5, 2.8 + w * .8),
+      'open' => (6.5 + w * 1.8, 4.0 + w),
+      _ => (7.5 + w * 1.8, 3.6 + w),
+    };
+    final l = tip - dir * len + n * half, r = tip - dir * len - n * half;
+    if (appLook.arrow == 'open') {
+      canvas.drawPath(
+          Path()
+            ..moveTo(l.dx, l.dy)
+            ..lineTo(tip.dx, tip.dy)
+            ..lineTo(r.dx, r.dy),
+          Paint()
+            ..color = c
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = w + .3
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round);
+      return;
+    }
+    // A slightly swept back head, filled and with rounded corners.
+    final back = tip - dir * (len * .78);
+    final head = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(l.dx, l.dy)
+      ..lineTo(back.dx, back.dy)
+      ..lineTo(r.dx, r.dy)
       ..close();
-    canvas.drawPath(tri, Paint()..color = c);
+    canvas.drawPath(head, Paint()..color = c);
+    canvas.drawPath(
+        head,
+        Paint()
+          ..color = c
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .8
+          ..strokeJoin = StrokeJoin.round);
   }
 
   void _dashed(Canvas c, Path p, Paint paint) {
