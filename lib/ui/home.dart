@@ -33,6 +33,11 @@ class HomePage extends StatefulWidget {
 final _editor = Editor();
 final _runner = Runner();
 
+// Files dragged onto the page: listened to once, delivered to the live page.
+final _dropOver = ValueNotifier<bool>(false);
+void Function(List<PickedFile>)? _onDrop;
+var _dropsReady = false;
+
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Editor get editor => _editor;
   Runner get runner => _runner;
@@ -50,6 +55,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     runner.addListener(_onRunner);
     editor.addListener(_onEditor);
     s.addListener(_onSettings);
+    _onDrop = _openFiles;
+    if (!_dropsReady) {
+      _dropsReady = true;
+      listenFileDrops(onHover: (v) => _dropOver.value = v, onDrop: (f) => _onDrop?.call(f));
+    }
   }
 
   @override
@@ -176,7 +186,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     editor.change(() => loc.$1[loc.$2] = edited);
   }
 
-  void _toast(String msg, {bool undo = false}) {
+  void _toast(String msg, {bool undo = false, (String, VoidCallback)? action}) {
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
     m.showSnackBar(
@@ -184,7 +194,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         content: Text(msg),
         behavior: SnackBarBehavior.floating,
         width: MediaQuery.sizeOf(context).width > 600 ? 480 : null,
-        action: undo ? SnackBarAction(label: tr('Annulla', 'Undo'), onPressed: editor.undo) : null,
+        action: action != null
+            ? SnackBarAction(label: action.$1, onPressed: action.$2)
+            : (undo ? SnackBarAction(label: tr('Annulla', 'Undo'), onPressed: editor.undo) : null),
       ),
     );
   }
@@ -223,17 +235,113 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Future<void> _open() async {
     try {
-      final f = await pickFile();
-      if (f == null || !mounted) return;
-      final p = parseFprg(f.text);
-      runner.reset();
-      editor.load(p, _cleanName(f.name));
-      _warnUnsupported(p);
-    } on FprgException catch (e) {
-      _toast(e.message);
+      final files = await pickFiles();
+      if (files.isNotEmpty && mounted) _openFiles(files);
     } catch (e) {
       _toast(tr('Non riesco ad aprire il file: $e', 'Cannot open the file: $e'));
     }
+  }
+
+  String get _fullMsg => tr('Ci sono già $kMaxDocs diagrammi aperti: chiuderne uno per aprirne altri',
+      'There are already $kMaxDocs diagrams open: close one to open more');
+
+  /// Opens files chosen or dragged onto the page, each in its own tab.
+  void _openFiles(List<PickedFile> files) {
+    if (!mounted || files.isEmpty) return;
+    if (!_editable) {
+      _toast(tr('Fermare il programma per aprire altri file', 'Stop the program to open other files'));
+      return;
+    }
+    final bad = <String>[];
+    var opened = 0;
+    Program? last;
+    for (final f in files) {
+      if (!RegExp(r'\.(fprg|xml)$', caseSensitive: false).hasMatch(f.name)) {
+        bad.add(f.name);
+        continue;
+      }
+      try {
+        final p = parseFprg(f.text);
+        if (!editor.open(p, _cleanName(f.name))) {
+          _toast(_fullMsg);
+          return;
+        }
+        runner.reset();
+        opened++;
+        last = p;
+      } catch (_) {
+        bad.add(f.name);
+      }
+    }
+    if (bad.isNotEmpty) {
+      _toast(bad.length == 1
+          ? tr('«${bad.first}» non è un diagramma .fprg', '«${bad.first}» is not a .fprg diagram')
+          : tr('${bad.length} file non sono diagrammi .fprg', '${bad.length} files are not .fprg diagrams'));
+    } else if (opened > 1) {
+      _toast(tr('Aperti $opened diagrammi', '$opened diagrams opened'));
+    } else if (last != null) {
+      _warnUnsupported(last);
+    }
+  }
+
+  // ------------------------------------------------------------ tabs
+
+  String _docName(Doc d) => d.fileName.isNotEmpty
+      ? d.fileName
+      : (d.program.name.isNotEmpty ? d.program.name : tr('Senza titolo', 'Untitled'));
+
+  void _selectDoc(int i) {
+    if (i == editor.active) return;
+    runner.reset();
+    editor.select(i);
+  }
+
+  void _closeDoc(int i) {
+    if (i == editor.active) runner.reset();
+    final d = editor.close(i);
+    if (!d.blank) {
+      _toast(tr('«${_docName(d)}» chiuso', '«${_docName(d)}» closed'),
+          action: (tr('Riapri', 'Reopen'), () => editor.reopen(d, i)));
+    }
+  }
+
+  Widget _docTabs(bool phone) {
+    final cs = context.cs;
+    final docs = editor.docs;
+    return SizedBox(
+      height: phone ? 38 : 40,
+      child: Row(children: [
+        Expanded(
+          child: ReorderableListView.builder(
+            scrollDirection: Axis.horizontal,
+            buildDefaultDragHandles: false,
+            padding: EdgeInsets.only(left: phone ? 6 : 10),
+            itemCount: docs.length,
+            onReorderItem: editor.reorder,
+            proxyDecorator: (child, _, _) => Material(color: Colors.transparent, child: child),
+            itemBuilder: (c, i) {
+              final tab = _DocTab(
+                name: _docName(docs[i]),
+                maxWidth: phone ? 120 : 170,
+                active: i == editor.active,
+                onTap: () => _selectDoc(i),
+                onClose: _editable || i != editor.active ? () => _closeDoc(i) : null,
+              );
+              return phone
+                  ? ReorderableDelayedDragStartListener(key: ObjectKey(docs[i]), index: i, child: tab)
+                  : ReorderableDragStartListener(key: ObjectKey(docs[i]), index: i, child: tab);
+            },
+          ),
+        ),
+        IconButton(
+          tooltip: tr('Nuovo diagramma', 'New diagram'),
+          visualDensity: VisualDensity.compact,
+          onPressed: _editable ? _newProgram : null,
+          icon: Icon(Icons.add, size: 20, color: cs.onSurfaceVariant),
+        ),
+        SizedBox(width: phone ? 4 : 8),
+      ]),
+    );
   }
 
   void _warnUnsupported(Program p) {
@@ -346,8 +454,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     title: n,
                     onTap: () {
                       Navigator.pop(context);
-                      runner.reset();
-                      editor.openFromBrowser(n);
+                      if (editor.openFromBrowser(n)) {
+                        runner.reset();
+                      } else {
+                        _toast(_fullMsg);
+                      }
                     },
                     trailing: IconButton(
                       tooltip: tr('Elimina', 'Delete'),
@@ -386,22 +497,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     );
   }
 
-  Future<void> _newProgram() async {
-    if (editor.program.body.isNotEmpty) {
-      final yes = await confirmSheet(
-        context,
-        title: tr('Nuovo programma?', 'New program?'),
-        body: tr(
-          'Il diagramma attuale viene svuotato. Si può tornare indietro con Annulla in alto.',
-          'The current diagram is cleared. You can go back with Undo at the top.',
-        ),
-        ok: tr('Nuovo', 'New'),
-        icon: Icons.note_add_outlined,
-      );
-      if (!yes) return;
+  void _newProgram() {
+    if (!editor.newProgram()) {
+      _toast(_fullMsg);
+      return;
     }
     runner.reset();
-    editor.newProgram();
   }
 
   Future<void> _examples() async {
@@ -409,7 +510,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       context,
       builder: (c) => SheetBody(
         title: tr('Esempi', 'Examples'),
-        subtitle: tr('Si aprono al posto del diagramma attuale', 'They open in place of the current diagram'),
+        subtitle: tr('Ognuno si apre in una nuova scheda', 'Each one opens in a new tab'),
         leading: Icon(Icons.lightbulb_outline, color: c.bc.accent),
         children: [
           for (final e in examples)
@@ -423,8 +524,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ),
     );
     if (ex == null) return;
+    if (!editor.open(ex.build(), ex.it.replaceAll(' ', '_'))) {
+      _toast(_fullMsg);
+      return;
+    }
     runner.reset();
-    editor.load(ex.build(), ex.it.replaceAll(' ', '_'));
   }
 
   Future<void> _properties() async {
@@ -537,7 +641,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           children: [
             Row(
               children: [
-                big('new', Icons.note_add_outlined, tr('Nuovo', 'New'), tr('diagramma vuoto', 'empty diagram'), enabled: e),
+                big('new', Icons.note_add_outlined, tr('Nuovo', 'New'), tr('in una nuova scheda', 'in a new tab'), enabled: e),
                 big('open', Icons.folder_open, tr('Apri', 'Open'), tr('file .fprg', '.fprg file'), enabled: e),
               ],
             ),
@@ -1197,10 +1301,16 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               appBar: _appBar(phone),
               body: SafeArea(
                 top: false,
-                child: Column(
+                child: Stack(
                   children: [
-                    _runBar(phone),
-                    Expanded(child: body),
+                    Column(
+                      children: [
+                        if (!phone || editor.docs.length > 1) _docTabs(phone),
+                        _runBar(phone),
+                        Expanded(child: body),
+                      ],
+                    ),
+                    Positioned.fill(child: _DropOverlay(over: _dropOver)),
                   ],
                 ),
               ),
@@ -1423,6 +1533,14 @@ void showHelp(BuildContext context) {
             ),
           ),
           item(
+            Icons.tab_outlined,
+            tr('Più diagrammi', 'Several diagrams'),
+            tr(
+              'Ogni diagramma ha la sua scheda in alto: + ne apre uno nuovo, la X lo chiude. Per aprire dei file .fprg si possono anche trascinare sulla pagina.',
+              'Each diagram has its own tab at the top: + opens a new one, the X closes it. .fprg files can also be dragged onto the page to open them.',
+            ),
+          ),
+          item(
             Icons.download,
             tr('Salvare e consegnare', 'Save and hand in'),
             tr(
@@ -1518,6 +1636,104 @@ class _PredictExample extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One tab of the open diagrams: the name and a button to close it.
+class _DocTab extends StatelessWidget {
+  const _DocTab({
+    required this.name,
+    required this.active,
+    required this.onTap,
+    required this.onClose,
+    this.maxWidth = 170,
+  });
+  final String name;
+  final double maxWidth;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final r = appLook.br(10).topLeft;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, right: 2),
+      child: Material(
+        color: active ? context.bc.panel : Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.only(topLeft: r, topRight: r)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12, right: 2),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.account_tree_outlined, size: 15, color: active ? cs.primary : cs.onSurfaceVariant),
+              const SizedBox(width: 7),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? cs.onSurface : cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: tr('Chiudi', 'Close'),
+                visualDensity: VisualDensity.compact,
+                iconSize: 15,
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while files are dragged over the page.
+class _DropOverlay extends StatelessWidget {
+  const _DropOverlay({required this.over});
+  final ValueNotifier<bool> over;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return ValueListenableBuilder<bool>(
+      valueListenable: over,
+      builder: (context, on, _) => IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: on ? 1 : 0,
+          duration: const Duration(milliseconds: 140),
+          child: Container(
+            margin: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: cs.surface.withValues(alpha: .86),
+              borderRadius: appLook.br(16),
+              border: Border.all(color: cs.primary, width: 2),
+            ),
+            alignment: Alignment.center,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.file_open_outlined, size: 44, color: cs.primary),
+              const SizedBox(height: 12),
+              Text(tr('Rilasciare i file .fprg per aprirli', 'Drop the .fprg files to open them'),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(tr('Ognuno si apre in una nuova scheda', 'Each one opens in a new tab'),
+                  style: TextStyle(color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        ),
       ),
     );
   }

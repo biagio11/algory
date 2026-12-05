@@ -14,26 +14,33 @@ bool get _isIOS {
       (ua.contains('Macintosh') && web.window.navigator.maxTouchPoints > 1);
 }
 
-Future<PickedFile?> pickFile() {
-  final c = Completer<PickedFile?>();
-  final input = web.document.createElement('input') as web.HTMLInputElement..type = 'file';
+Future<List<PickedFile>> _read(web.FileList? files) async {
+  final out = <PickedFile>[];
+  for (var i = 0; i < (files?.length ?? 0); i++) {
+    final f = files!.item(i)!;
+    out.add(PickedFile(f.name, (await f.text().toDart).toDart));
+  }
+  return out;
+}
+
+Future<List<PickedFile>> pickFiles() {
+  final c = Completer<List<PickedFile>>();
+  final input = web.document.createElement('input') as web.HTMLInputElement
+    ..type = 'file'
+    ..multiple = true;
   // iOS greys out files whose type it does not know, so no filter there.
   if (!_isIOS) input.accept = '.fprg,.xml';
   input.style.display = 'none';
   web.document.body!.append(input);
 
   Future<void> read() async {
-    final f = input.files?.item(0);
-    input.remove();
-    if (f == null) {
-      if (!c.isCompleted) c.complete(null);
-      return;
-    }
     try {
-      final text = (await f.text().toDart).toDart;
-      if (!c.isCompleted) c.complete(PickedFile(f.name, text));
+      final files = await _read(input.files);
+      if (!c.isCompleted) c.complete(files);
     } catch (e) {
       if (!c.isCompleted) c.completeError(e);
+    } finally {
+      input.remove();
     }
   }
 
@@ -42,10 +49,52 @@ Future<PickedFile?> pickFile() {
       'cancel',
       ((web.Event _) {
         input.remove();
-        if (!c.isCompleted) c.complete(null);
+        if (!c.isCompleted) c.complete(const []);
       }).toJS);
   input.click();
   return c.future;
+}
+
+bool _hasFiles(web.DragEvent e) {
+  final types = e.dataTransfer?.types.toDart ?? const [];
+  return types.any((t) => t.toDart == 'Files');
+}
+
+void listenFileDrops({required void Function(bool over) onHover, required void Function(List<PickedFile>) onDrop}) {
+  var depth = 0; // dragenter and dragleave fire for every element crossed
+  final doc = web.document;
+  doc.addEventListener(
+      'dragenter',
+      ((web.DragEvent e) {
+        if (!_hasFiles(e)) return;
+        e.preventDefault();
+        if (depth++ == 0) onHover(true);
+      }).toJS);
+  doc.addEventListener(
+      'dragover',
+      ((web.DragEvent e) {
+        if (!_hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer?.dropEffect = 'copy';
+      }).toJS);
+  doc.addEventListener(
+      'dragleave',
+      ((web.DragEvent e) {
+        if (!_hasFiles(e)) return;
+        if (--depth <= 0) {
+          depth = 0;
+          onHover(false);
+        }
+      }).toJS);
+  doc.addEventListener(
+      'drop',
+      ((web.DragEvent e) {
+        if (!_hasFiles(e)) return;
+        e.preventDefault();
+        depth = 0;
+        onHover(false);
+        unawaited(_read(e.dataTransfer?.files).then(onDrop, onError: (_) => onDrop(const [])));
+      }).toJS);
 }
 
 web.Blob _blob(String text) => web.Blob(

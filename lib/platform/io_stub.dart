@@ -4,7 +4,8 @@ import 'io.dart';
 
 final _mem = <String, String>{};
 
-Future<PickedFile?> pickFile() async => null;
+Future<List<PickedFile>> pickFiles() async => const [];
+void listenFileDrops({required void Function(bool over) onHover, required void Function(List<PickedFile>) onDrop}) {}
 void downloadText(String text, String name) {}
 bool canShareFiles() => false;
 Future<bool?> shareText(String text, String name) async => false;

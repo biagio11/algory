@@ -1,6 +1,8 @@
-/// The program being edited: changes, undo/redo, clipboard and saving in
+/// The open diagrams (tabs): changes, undo/redo, clipboard and saving in
 /// the browser (localStorage). Nothing leaves the device.
 library;
+
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,37 +10,93 @@ import '../model/fprg.dart';
 import '../model/program.dart';
 import '../platform/io.dart';
 
-const _kCurrent = 'algory.corrente';
-const _kFileName = 'algory.nomefile';
+const _kDocs = 'algory.schede';
+const _kOldCurrent = 'algory.corrente';
+const _kOldFileName = 'algory.nomefile';
 const _kSavedPrefix = 'algory.salvato.';
+
+/// Most diagrams open at once: enough for a lesson, still readable as tabs.
+const kMaxDocs = 12;
+
+/// One open diagram, with its own undo and redo.
+class Doc {
+  Doc(this.program, this.fileName);
+  Program program;
+  String fileName; // without .fprg
+  final undo = <String>[];
+  final redo = <String>[];
+
+  /// Nothing written yet: opening a file can take its place.
+  bool get blank => program.body.isEmpty && fileName.isEmpty && program.name.isEmpty && undo.isEmpty;
+}
 
 class Editor extends ChangeNotifier {
   Editor() {
-    final saved = storageGet(_kCurrent);
-    if (saved != null) {
-      try {
-        program = parseFprg(saved);
-        fileName = storageGet(_kFileName) ?? '';
-      } catch (_) {}
-    }
+    _restore();
+    if (docs.isEmpty) docs.add(Doc(Program(), ''));
   }
 
-  Program program = Program();
-  String fileName = ''; // without .fprg
+  final docs = <Doc>[];
+  int active = 0;
   int version = 0;
-  int loadCount = 0; // another program was loaded
+  int loadCount = 0; // another diagram is shown
   Node? clipboard;
-  final _undo = <String>[];
-  final _redo = <String>[];
+
+  Doc get doc => docs[active];
+  Program get program => doc.program;
+  set program(Program p) => doc.program = p;
+  String get fileName => doc.fileName;
+  set fileName(String n) => doc.fileName = n;
+  List<String> get _undo => doc.undo;
+  List<String> get _redo => doc.redo;
 
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
 
+  void _restore() {
+    final saved = storageGet(_kDocs);
+    if (saved != null) {
+      try {
+        final m = jsonDecode(saved) as Map<String, dynamic>;
+        for (final d in m['docs'] as List) {
+          try {
+            docs.add(Doc(parseFprg(d['f'] as String), d['n'] as String? ?? ''));
+          } catch (_) {}
+        }
+        active = ((m['active'] as num?)?.toInt() ?? 0).clamp(0, docs.isEmpty ? 0 : docs.length - 1);
+      } catch (_) {}
+      return;
+    }
+    // Before 1.4 there was a single diagram.
+    final old = storageGet(_kOldCurrent);
+    if (old != null) {
+      try {
+        docs.add(Doc(parseFprg(old), storageGet(_kOldFileName) ?? ''));
+      } catch (_) {}
+    }
+  }
+
+  void _save() {
+    storageSet(
+      _kDocs,
+      jsonEncode({
+        'active': active,
+        'docs': [
+          for (final d in docs) {'n': d.fileName, 'f': writeFprg(d.program)},
+        ],
+      }),
+    );
+  }
+
   void _changed() {
     version++;
-    storageSet(_kCurrent, writeFprg(program));
-    storageSet(_kFileName, fileName);
+    _save();
     notifyListeners();
+  }
+
+  void _shown() {
+    loadCount++;
+    _changed();
   }
 
   void _snapshot() {
@@ -68,15 +126,80 @@ class Editor extends ChangeNotifier {
     _changed();
   }
 
-  void load(Program p, String name) {
-    _snapshot();
-    program = p;
-    fileName = name;
-    loadCount++;
-    _changed();
+  // --------------------------------------------------------------- tabs
+
+  bool get full => docs.length >= kMaxDocs;
+
+  /// Opens [p] in a new tab, or in this one if it is still blank. If the
+  /// same file is already open, shows it. False when there is no room.
+  bool open(Program p, String name) {
+    final text = writeFprg(p);
+    for (var i = 0; i < docs.length; i++) {
+      if (docs[i].fileName == name && writeFprg(docs[i].program) == text) {
+        select(i);
+        return true;
+      }
+    }
+    if (doc.blank) {
+      docs[active] = Doc(p, name);
+    } else {
+      if (full) return false;
+      docs.insert(active + 1, Doc(p, name));
+      active++;
+    }
+    _shown();
+    return true;
   }
 
-  void newProgram() => load(Program(), '');
+  /// A new empty diagram in its own tab. False when there is no room.
+  bool newProgram() {
+    if (doc.blank) return true;
+    if (full) return false;
+    docs.insert(active + 1, Doc(Program(), ''));
+    active++;
+    _shown();
+    return true;
+  }
+
+  void select(int i) {
+    if (i == active || i < 0 || i >= docs.length) return;
+    active = i;
+    _shown();
+  }
+
+  /// Closes tab [i] and returns it, so it can be reopened.
+  Doc close(int i) {
+    final d = docs.removeAt(i);
+    if (docs.isEmpty) docs.add(Doc(Program(), ''));
+    if (active > i || active >= docs.length) {
+      active = (active - 1).clamp(0, docs.length - 1);
+    }
+    _shown();
+    return d;
+  }
+
+  /// Puts back a tab closed by mistake.
+  void reopen(Doc d, int i) {
+    if (doc.blank && docs.length == 1) {
+      docs[0] = d;
+      active = 0;
+    } else {
+      final at = i.clamp(0, docs.length);
+      docs.insert(at, d);
+      active = at;
+    }
+    _shown();
+  }
+
+  /// Moves a tab, for reordering by dragging.
+  void reorder(int from, int to) {
+    if (from == to) return;
+    final current = doc;
+    final d = docs.removeAt(from);
+    docs.insert(to.clamp(0, docs.length), d);
+    active = docs.indexOf(current);
+    _changed();
+  }
 
   /// Renames the program: the title inside the file and the file name.
   void rename(String title) {
@@ -176,9 +299,10 @@ class Editor extends ChangeNotifier {
     _changed();
   }
 
-  void openFromBrowser(String name) {
+  /// Opens a saved program; false when there is no room for another tab.
+  bool openFromBrowser(String name) {
     final t = storageGet('$_kSavedPrefix$name');
-    if (t != null) load(parseFprg(t), name);
+    return t == null || open(parseFprg(t), name);
   }
 
   void deleteFromBrowser(String name) {

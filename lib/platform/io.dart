@@ -12,8 +12,13 @@ class PickedFile {
   final String text;
 }
 
-/// Lets the user choose a .fprg file. Null if cancelled.
-Future<PickedFile?> pickFile() => impl.pickFile();
+/// Lets the user choose one or more .fprg files. Empty if cancelled.
+Future<List<PickedFile>> pickFiles() => impl.pickFiles();
+
+/// Files dragged onto the page: [onHover] while they are over it, then
+/// [onDrop] with their text. Does nothing outside the browser.
+void listenFileDrops({required void Function(bool over) onHover, required void Function(List<PickedFile>) onDrop}) =>
+    impl.listenFileDrops(onHover: onHover, onDrop: onDrop);
 
 /// Downloads a text file.
 void downloadText(String text, String name) => impl.downloadText(text, name);
