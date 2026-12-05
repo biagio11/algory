@@ -38,7 +38,7 @@ class Look {
     this.diagramFont = 'sans',
     this.textScale = 1.0,
     this.canvas = 'dots',
-    this.blocks = 'color',
+    this.blocks = 'classic',
     this.glow = true,
   });
 
@@ -51,7 +51,7 @@ class Look {
   final String diagramFont; // sans | mono | term
   final double textScale;
   final String canvas; // dots | grid | none
-  final String blocks; // color | tone
+  final String blocks; // classic | color | tone
   final bool glow;
 
   Palette? get preset {
@@ -145,7 +145,7 @@ class Look {
       diagramFont: pick<String>('df', d.diagramFont, const {'sans', 'mono', 'term'}.contains),
       textScale: rd('ts', d.textScale, .85, 1.35),
       canvas: pick<String>('cv', d.canvas, const {'dots', 'grid', 'none'}.contains),
-      blocks: pick<String>('bl', d.blocks, const {'color', 'tone'}.contains),
+      blocks: pick<String>('bl', d.blocks, const {'classic', 'color', 'tone'}.contains),
       glow: pick<bool>('gl', d.glow, (_) => true),
     );
   }

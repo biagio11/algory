@@ -1,33 +1,46 @@
 # Algory
 
 Diagrammi di flusso da costruire ed eseguire nel browser, anche dal telefono.
-Pensata per chi non può installare programmi per Windows.
+Pensata per chi a scuola non può installare programmi per Windows.
+
+**Provala:** https://algory.netlify.app
 
 ## Cosa fa
 
 - **Editor a blocchi**: Dichiara (Intero, Reale, Stringa, Booleano, anche array), Assegna,
   Leggi, Scrivi, Se, Mentre, Per, Fai-Mentre, Commento. Si inserisce toccando il **+** su una
-  freccia; toccando un blocco lo si modifica, sposta, copia, taglia o elimina. Annulla e Ripeti.
-- **Esecuzione** con console (Leggi chiede il valore, Scrivi stampa), velocità regolabile,
-  **passo passo** con il blocco evidenziato, tabella delle **variabili** e **tabella di traccia**
-  (si copia e si incolla in Excel).
-- **Pseudocodice** in italiano accanto al diagramma.
+  freccia; toccando un blocco lo si modifica, duplica, copia, taglia o elimina; tenendolo premuto
+  lo si trascina su un altro **+**. Annulla e Ripeti.
+- **Esecuzione** con console, velocità regolabile e **passo passo** con il blocco evidenziato,
+  tabella delle **variabili** (gli array come caselle numerate) e **tabella di traccia**
+  (si copia e si incolla in un foglio di calcolo).
+- **Domande nel passo passo**: prima di un'assegnazione si indovina il valore, prima di una
+  condizione se è vera o falsa, con il punteggio.
+- **Pseudocodice** accanto al diagramma.
 - **File .fprg**: apre e salva lo stesso formato XML di Flowgorithm, così i file si scambiano.
-  Il programma corrente resta salvato nel browser; si possono tenere altri programmi con
-  «Salva nel browser».
+  Il titolo in alto è il nome del file. Il programma aperto resta salvato nel browser.
+- **Esporta** in PDF (diagramma, pseudocodice, console, variabili, traccia) e in PNG.
+- **Personalizzazione** come in [Basil](https://github.com/biagio11/basil): palette, tema chiaro
+  e scuro, caratteri, colori dei blocchi (classici, vivaci o del tema), italiano e inglese.
 
 Niente account, niente statistiche, niente cookie: tutto gira nel browser e nessun dato esce dal
 dispositivo. Font e motore Flutter sono serviti dallo stesso sito.
 
 Algory è un progetto indipendente, non collegato a Flowgorithm.
 
-## Provarla
+## Segnalazioni
+
+Problemi e idee: [Issues](https://github.com/biagio11/algory/issues).
+
+## Provarla in locale
 
 ```bash
 flutter pub get
 flutter test
 flutter run -d edge      # oppure -d chrome
 ```
+
+Per provare anche dei file .fprg veri: `ALGORY_FPRG_DIR=<cartella> flutter test`.
 
 ## Build per il web
 
@@ -37,10 +50,13 @@ node tool/serve.mjs 8090
 ```
 
 `tool/serve.mjs` serve `build/web` con gli stessi header di produzione (`web/_headers`).
-Su Netlify `netlify.toml` lancia `build_netlify.sh`, che scarica Flutter e compila.
+Per pubblicare: `netlify deploy --dir build/web --prod`. In alternativa `netlify.toml` lancia
+`build_netlify.sh`, che scarica Flutter e compila su Netlify.
 
 Le icone si rifanno con `python tool/make_icons.py` (serve Pillow).
 
 ## Licenze
 
-Font in `assets/fonts`: Roboto (Apache 2.0), JetBrains Mono (SIL Open Font License 1.1).
+Codice: MIT (vedi `LICENSE`).
+Font in `assets/fonts`: Roboto (Apache 2.0), JetBrains Mono, VT323 e Silkscreen (SIL Open Font
+License 1.1). Pacchetti: `xml` (MIT), `pdf` (Apache 2.0), `web` (BSD).

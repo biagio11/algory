@@ -108,6 +108,8 @@ class SettingsScreen extends StatelessWidget {
                       trailing: const Icon(Icons.open_in_new, size: 18),
                       onTap: () => openExternal(kDonateUrl),
                     ),
+                  _linkTile(context, Icons.bug_report_outlined, tr('Segnala un problema o un’idea', 'Report a problem or an idea'), kIssuesUrl),
+                  _linkTile(context, Icons.code, tr('Codice sorgente su GitHub', 'Source code on GitHub'), kRepoUrl),
                   _tile(
                     context,
                     Icons.description_outlined,
@@ -159,6 +161,16 @@ class SettingsScreen extends StatelessWidget {
       },
     );
   }
+
+  /// Opens an outside page in a new tab.
+  Widget _linkTile(BuildContext context, IconData icon, String title, String url) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+        leading: Icon(icon),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(url.replaceFirst('https://', ''), style: const TextStyle(fontSize: 11)),
+        trailing: const Icon(Icons.open_in_new, size: 18),
+        onTap: () => openExternal(url),
+      );
 
   Widget _tile(BuildContext context, IconData icon, String title, VoidCallback onTap, {bool danger = false}) {
     final c = danger ? context.bc.bad : context.cs.onSurface;
@@ -292,7 +304,11 @@ class PersonalizeScreen extends StatelessWidget {
                   ]),
                   _label(tr('Colore dei blocchi', 'Block colours')),
                   _seg<String>(
-                    {'color': tr('Un colore per tipo', 'One colour per kind'), 'tone': tr('Colori del tema', 'Theme colours')},
+                    {
+                      'classic': tr('Classici', 'Classic'),
+                      'color': tr('Vivaci', 'Bright'),
+                      'tone': tr('Del tema', 'Theme'),
+                    },
                     look.blocks,
                     (v) => set(look.copyWith(blocks: v)),
                   ),
@@ -409,7 +425,7 @@ class _Preview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = context.cs;
-    final layout = DiagramLayout(_sample, textColor: cs.onSurface, labelColor: cs.onSurface);
+    final layout = DiagramLayout(_sample, textColor: BlockColors.text(cs), labelColor: cs.onSurface);
     return Container(
       height: 230,
       clipBehavior: Clip.antiAlias,

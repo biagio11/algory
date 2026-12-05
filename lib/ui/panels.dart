@@ -161,7 +161,9 @@ class VariablesPanel extends StatelessWidget {
                 _Cell(e.value.type.label + (e.value.isArray ? '[]' : '')),
                 e.value.value == null
                     ? _Cell(tr('nessun valore', 'no value'), color: cs.onSurfaceVariant, italic: true)
-                    : _Cell(_show(e.value), mono: true),
+                    : e.value.isArray
+                        ? _ArrayCells(e.value)
+                        : _Cell(_show(e.value), mono: true),
               ],
             ),
         ],
@@ -176,6 +178,40 @@ class VariablesPanel extends StatelessWidget {
   }
 
   static String _one(VType t, Object? v) => t == VType.string ? '"$v"' : fmt(v);
+}
+
+/// An array as a row of numbered boxes: position below, value inside.
+class _ArrayCells extends StatelessWidget {
+  const _ArrayCells(this.slot);
+  final VarSlot slot;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final list = slot.value as List;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Wrap(spacing: 3, runSpacing: 4, children: [
+        for (var i = 0; i < list.length; i++)
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              constraints: const BoxConstraints(minWidth: 30),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: BoxDecoration(
+                color: list[i] == null ? null : cs.primary.withValues(alpha: .1),
+                border: Border.all(color: cs.outline),
+                borderRadius: appLook.br(3),
+              ),
+              child: Text(
+                list[i] == null ? '?' : VariablesPanel._one(slot.type, list[i]),
+                textAlign: TextAlign.center,
+                style: monoStyle(size: 13, color: list[i] == null ? cs.onSurfaceVariant : null),
+              ),
+            ),
+            Text('$i', style: monoStyle(size: 10, color: cs.onSurfaceVariant)),
+          ]),
+      ]),
+    );
+  }
 }
 
 class _Cell extends StatelessWidget {

@@ -92,7 +92,7 @@ Future<Uint8List> buildPdf(Program p, String title, Runner runner) async {
 
   // The diagram, in light colours so it prints well.
   final cs = buildTheme(Brightness.light).colorScheme;
-  final layout = DiagramLayout(p, textColor: Colors.black, labelColor: Colors.black);
+  final layout = DiagramLayout(p, textColor: BlockColors.text(cs), labelColor: Colors.black);
   final k = math.min(.8, contentW / layout.size.width); // layout px -> PDF points
   const pr = 3.0; // image resolution
   final cuts = _cuts(layout, (contentH - 110) / k, contentH / k);
@@ -223,4 +223,13 @@ String _value(VarSlot s) {
   if (v == null) return tr('nessun valore', 'no value');
   if (v is List) return v.map(one).join(' | ');
   return one(v);
+}
+
+/// The whole diagram as a PNG on a white background, in light colours.
+Future<Uint8List> buildPng(Program p) async {
+  final cs = buildTheme(Brightness.light).colorScheme;
+  final layout = DiagramLayout(p, textColor: BlockColors.text(cs), labelColor: Colors.black);
+  // Sharp, but never wider or taller than 8000 pixels.
+  final scale = math.min(2.5, 8000 / math.max(layout.size.width, layout.size.height));
+  return _slice(layout, cs, scale, 0, layout.size.height);
 }

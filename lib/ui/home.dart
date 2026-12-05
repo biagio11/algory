@@ -273,6 +273,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
   }
 
+  Future<void> _exportPng() async {
+    if (_pdfBusy) return;
+    final n = await _nameForFile(tr('Salva come immagine', 'Save as image'), ok: tr('Salva', 'Save'));
+    if (n == null) return;
+    _pdfBusy = true;
+    try {
+      final bytes = await buildPng(editor.program);
+      downloadBytes(bytes, '$n.png', 'image/png');
+      if (mounted) _toast(tr('Immagine $n.png scaricata (cartella Download)', 'Image $n.png downloaded (Downloads folder)'));
+    } catch (e) {
+      if (mounted) _toast(tr('Immagine non riuscita: $e', 'Image failed: $e'));
+    } finally {
+      _pdfBusy = false;
+    }
+  }
+
   Future<void> _share() async {
     final n = await _nameForFile(tr('Condividi il file .fprg', 'Share the .fprg file'), ok: tr('Condividi', 'Share'));
     if (n == null) return;
@@ -560,6 +576,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             'diagram and pseudocode (after a run, console and trace too)')
                         : tr('diagramma, pseudocodice, console, variabili e traccia',
                             'diagram, pseudocode, console, variables and trace')),
+                row('png', Icons.image_outlined, tr('Salva come immagine PNG', 'Save as PNG image'),
+                    sub: tr('il diagramma, da incollare in slide e documenti', 'the diagram, to paste into slides and documents')),
                 if (canShareFiles()) row('bsave', Icons.bookmark_add_outlined, tr('Salva nel browser', 'Save in the browser')),
                 row('bopen', Icons.bookmarks_outlined, tr('Salvati nel browser', 'Saved in the browser'),
                     sub: saved == 0 ? tr('nessuno', 'none') : tr('$saved programmi', '$saved programs'), enabled: e),
@@ -618,6 +636,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         _share();
       case 'pdf':
         _exportPdf();
+      case 'png':
+        _exportPng();
       case 'bsave':
         _saveInBrowser();
       case 'bopen':

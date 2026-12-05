@@ -327,8 +327,28 @@ class BlockColors {
     ShapeKind.hexagon: 280.0,
   };
 
+  /// "Classic" pastel colours, the ones students know from Flowgorithm.
+  static const _classic = {
+    ShapeKind.terminal: (Color(0xFFEEE2FF), Color(0xFF8E78AA)),
+    ShapeKind.declare: (Color(0xFFFFFFD6), Color(0xFF9A9A60)),
+    ShapeKind.assign: (Color(0xFFFFFFD6), Color(0xFF9A9A60)),
+    ShapeKind.input: (Color(0xFFD2E8FF), Color(0xFF6E8EB0)),
+    ShapeKind.output: (Color(0xFFD9FFD9), Color(0xFF6B9F6B)),
+    ShapeKind.decision: (Color(0xFFFFDADA), Color(0xFFA87575)),
+    ShapeKind.loop: (Color(0xFFFFE2B5), Color(0xFFA8885A)),
+    ShapeKind.hexagon: (Color(0xFFFFF0B3), Color(0xFFA8975A)),
+    ShapeKind.comment: (Color(0xFFFFFFFF), Color(0xFF777777)),
+    ShapeKind.other: (Color(0xFFEEEEEE), Color(0xFF888888)),
+  };
+
+  static bool get classic => appLook.blocks == 'classic';
+
+  /// Text inside the blocks: dark on the pastel colours.
+  static Color text(ColorScheme cs) => classic ? const Color(0xFF2B2B2B) : cs.onSurface;
+
   static Color stroke(ShapeKind k, ColorScheme cs) {
     final dark = cs.brightness == Brightness.dark;
+    if (classic) return _classic[k]!.$2;
     if (k == ShapeKind.comment) return cs.onSurfaceVariant;
     if (appLook.blocks == 'tone' || appLook.mono) {
       return switch (k) {
@@ -344,6 +364,7 @@ class BlockColors {
   }
 
   static (Color fill, Color stroke) of(ShapeKind k, ColorScheme cs) {
+    if (classic) return _classic[k]!;
     final s = stroke(k, cs);
     final dark = cs.brightness == Brightness.dark;
     final fill = dark ? Color.lerp(cs.surface, s, .2)! : Color.lerp(Colors.white, s, .12)!;
@@ -742,7 +763,7 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
   DiagramLayout _get(ColorScheme cs) {
     final key = (widget.version, cs, appLook, AppSettings.instance.lang);
     if (_layout == null || _key != key) {
-      _layout = DiagramLayout(widget.program, textColor: cs.onSurface, labelColor: cs.onSurface);
+      _layout = DiagramLayout(widget.program, textColor: BlockColors.text(cs), labelColor: cs.onSurface);
       _key = key;
     }
     return _layout!;
