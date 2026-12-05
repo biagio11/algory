@@ -1,6 +1,8 @@
 /// The sheets to fill in a block, choose a new one and act on one.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -521,11 +523,15 @@ class _ChoiceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final (fill, stroke) = BlockColors.of(ch.kind, cs);
+    // A light tint of the block colour, so the text keeps its contrast in
+    // both themes (a half mix turned muddy on dark backgrounds).
+    final bg = Color.lerp(cs.surfaceContainerHigh, fill, cs.brightness == Brightness.dark ? .1 : .45)!;
+    final accent = readableOn(bg, [fill, stroke], toward: cs.onSurface);
     return Material(
-      color: Color.lerp(cs.surfaceContainerHigh, fill, .5),
+      color: bg,
       shape: RoundedRectangleBorder(
         borderRadius: appLook.br(10),
-        side: BorderSide(color: stroke.withValues(alpha: .45)),
+        side: BorderSide(color: accent.withValues(alpha: .5)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -537,10 +543,10 @@ class _ChoiceCard extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(ch.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                Text(ch.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: cs.onSurface)),
                 Text(ch.help, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text(ch.example, style: monoStyle(size: 11.5, color: stroke), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(ch.example, style: monoStyle(size: 11.5, color: accent), maxLines: 1, overflow: TextOverflow.ellipsis),
               ]),
             ),
           ]),
@@ -548,6 +554,25 @@ class _ChoiceCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The colour among [options] that stands out most on [bg], pushed toward
+/// [toward] until it reaches a contrast of 4.5 (the usual reading threshold).
+Color readableOn(Color bg, List<Color> options, {Color? toward}) {
+  final l = bg.computeLuminance();
+  double contrast(Color c) {
+    final a = c.computeLuminance();
+    return (math.max(a, l) + .05) / (math.min(a, l) + .05);
+  }
+
+  var best = options.reduce((a, b) => contrast(a) >= contrast(b) ? a : b);
+  if (toward != null) {
+    final start = best;
+    for (var t = .1; contrast(best) < 4.5 && t <= 1; t += .1) {
+      best = Color.lerp(start, toward, t)!;
+    }
+  }
+  return best;
 }
 
 String _short(String s) => s.length > 30 ? '${s.substring(0, 30)}…' : s;
