@@ -431,6 +431,17 @@ Path shapePath(ShapeKind k, Rect r, {double corner = 6}) {
   }
 }
 
+/// The outline of a comment.
+void drawDashed(Canvas c, Path p, Paint paint) {
+  for (final m in p.computeMetrics()) {
+    var d = 0.0;
+    while (d < m.length) {
+      c.drawPath(m.extractPath(d, math.min(d + 6, m.length)), paint);
+      d += 10;
+    }
+  }
+}
+
 /// Paints the whole diagram, already moved and zoomed by the canvas.
 class DiagramPainter extends CustomPainter {
   DiagramPainter({
@@ -546,7 +557,7 @@ class DiagramPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = isCur || isErr || isOpen ? 3.2 : 1.8;
       if (sh.kind == ShapeKind.comment) {
-        _dashed(canvas, path, sp);
+        drawDashed(canvas, path, sp);
       } else {
         canvas.drawPath(path, sp);
       }
@@ -741,16 +752,6 @@ class DiagramPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = .8
           ..strokeJoin = StrokeJoin.round);
-  }
-
-  void _dashed(Canvas c, Path p, Paint paint) {
-    for (final m in p.computeMetrics()) {
-      var d = 0.0;
-      while (d < m.length) {
-        c.drawPath(m.extractPath(d, math.min(d + 6, m.length)), paint);
-        d += 10;
-      }
-    }
   }
 
   @override

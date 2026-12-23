@@ -421,36 +421,48 @@ class _IconPainter extends CustomPainter {
 // ----------------------------------------------------------------- palette
 
 class _Choice {
-  const _Choice(this.it, this.en, this.kind, this.make, this.helpIt, this.helpEn, this.example);
+  const _Choice(this.it, this.en, this.kind, this.make, this.helpIt, this.helpEn, this.exIt, this.exEn);
   final String it, en;
   final ShapeKind kind;
   final Node Function() make;
   final String helpIt, helpEn;
-  final String example;
+  final String exIt, exEn;
   String get name => tr(it, en);
   String get help => tr(helpIt, helpEn);
+  String get example => tr(exIt, exEn);
 }
 
-/// In rows of two, as they appear in the menu.
-final _choices = <List<_Choice>>[
+typedef _Group = (String it, String en, List<_Choice> blocks);
+
+/// The columns of the menu, by category as in Flowgorithm. On a phone the
+/// first two go above the others.
+final _columns = <List<_Group>>[
   [
-    _Choice('Dichiara', 'Declare', ShapeKind.declare, DeclareNode.new, 'crea una variabile', 'creates a variable', 'x: Intero'),
-    _Choice('Assegna', 'Assign', ShapeKind.assign, AssignNode.new, 'mette un valore', 'stores a value', 'x = x + 1'),
+    ('Leggi e scrivi', 'Input and output', [
+      _Choice('Leggi', 'Input', ShapeKind.input, InputNode.new, 'chiede un valore', 'asks for a value', 'Leggi x', 'Input x'),
+      _Choice('Scrivi', 'Output', ShapeKind.output, OutputNode.new, 'mostra un testo', 'shows a text', '"x vale " & x', '"x is " & x'),
+    ]),
   ],
   [
-    _Choice('Leggi', 'Input', ShapeKind.input, InputNode.new, 'chiede un valore', 'asks for a value', 'Leggi x'),
-    _Choice('Scrivi', 'Output', ShapeKind.output, OutputNode.new, 'mostra un testo', 'shows a text', '"x vale " & x'),
+    ('Variabili', 'Variables', [
+      _Choice('Dichiara', 'Declare', ShapeKind.declare, DeclareNode.new, 'crea una variabile', 'creates a variable', 'x: Intero', 'x: Integer'),
+      _Choice('Assegna', 'Assign', ShapeKind.assign, AssignNode.new, 'mette un valore', 'stores a value', 'x = x + 1', 'x = x + 1'),
+    ]),
   ],
   [
-    _Choice('Se', 'If', ShapeKind.decision, IfNode.new, 'sceglie tra due strade', 'picks one of two paths', 'x > 0'),
-    _Choice('Mentre', 'While', ShapeKind.loop, WhileNode.new, 'ripete finché è vero', 'repeats while true', 'x < 10'),
+    ('Scelta', 'Choice', [
+      _Choice('Se', 'If', ShapeKind.decision, IfNode.new, 'sceglie tra due strade', 'picks one of two paths', 'x > 0', 'x > 0'),
+    ]),
+    ('Altro', 'Other', [
+      _Choice('Commento', 'Comment', ShapeKind.comment, CommentNode.new, 'una nota, non fa nulla', 'a note, does nothing', '// ...', '// ...'),
+    ]),
   ],
   [
-    _Choice('Per', 'For', ShapeKind.hexagon, ForNode.new, 'ripete contando', 'repeats counting', 'i da 1 a 10'),
-    _Choice('Fai-Mentre', 'Do-While', ShapeKind.loop, DoNode.new, 'fa, poi controlla', 'runs, then checks', 'x != 0'),
-  ],
-  [
-    _Choice('Commento', 'Comment', ShapeKind.comment, CommentNode.new, 'una nota, non fa nulla', 'a note, does nothing', '// ...'),
+    ('Cicli', 'Loops', [
+      _Choice('Mentre', 'While', ShapeKind.loop, WhileNode.new, 'ripete finché è vero', 'repeats while true', 'x < 10', 'x < 10'),
+      _Choice('Per', 'For', ShapeKind.hexagon, ForNode.new, 'ripete contando', 'repeats counting', 'i da 1 a 10', 'i from 1 to 10'),
+      _Choice('Fai-Mentre', 'Do-While', ShapeKind.loop, DoNode.new, 'fa, poi controlla', 'runs, then checks', 'x != 0', 'x != 0'),
+    ]),
   ],
 ];
 
@@ -461,10 +473,24 @@ String blocksName(List<Node> nodes) =>
 /// The menu of an arrow, next to it: paste, or a new block to insert.
 /// Returns the new block, or null for "paste"; nothing if it was closed.
 Future<(Node?,)?> insertMenu(BuildContext context, Rect at, {required List<Node> clipboard}) {
+  final wide = isWide(context);
+  Widget column(List<_Group> groups) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (it, en, blocks) in groups) ...[
+              _GroupTitle(tr(it, en)),
+              for (final ch in blocks) _ChoiceTile(ch, help: wide),
+            ],
+          ]),
+        ),
+      );
+  Widget row(Iterable<List<_Group>> cols) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final c in cols) column(c)]);
   return showPopup<(Node?,)>(
     context,
     at,
-    width: 280,
+    width: wide ? 600 : 344,
     builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (clipboard.isNotEmpty) ...[
         _MenuRow(
@@ -472,42 +498,94 @@ Future<(Node?,)?> insertMenu(BuildContext context, Rect at, {required List<Node>
           label: '${tr('Incolla', 'Paste')} ${clipboard.length == 1 ? '«${_short(blockText(clipboard.first))}»' : blocksName(clipboard)}',
           onTap: () => Navigator.pop(context, (null,)),
         ),
-        const Divider(height: 9),
+        const SizedBox(height: 4),
       ],
-      for (final row in _choices)
-        Row(children: [for (final ch in row) Expanded(child: _ChoiceTile(ch))]),
+      if (wide) row(_columns) else ...[row(_columns.take(2)), row(_columns.skip(2))],
     ]),
   );
 }
 
-class _ChoiceTile extends StatelessWidget {
-  const _ChoiceTile(this.ch);
-  final _Choice ch;
+class _GroupTitle extends StatelessWidget {
+  const _GroupTitle(this.text);
+  final String text;
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '${ch.help}\n${ch.example}',
-      waitDuration: const Duration(milliseconds: 500),
-      child: InkWell(
-        borderRadius: appLook.br(8),
-        onTap: () => Navigator.pop<(Node?,)>(context, (ch.make(),)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-          child: Row(children: [
-            BlockIcon(kind: ch.kind, color: BlockColors.stroke(ch.kind, cs), size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(ch.name,
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: cs.onSurface),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-            ),
-          ]),
-        ),
-      ),
+    final cs = context.cs;
+    return Container(
+      margin: const EdgeInsets.only(top: 2, bottom: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(color: cs.primary.withValues(alpha: .14), borderRadius: appLook.br(6)),
+      child: Text(text,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.onSurface)),
     );
   }
+}
+
+/// A block to insert: its shape as in the diagram with the name inside, and
+/// an example below. [help] adds what it does, where there is room.
+class _ChoiceTile extends StatelessWidget {
+  const _ChoiceTile(this.ch, {required this.help});
+  final _Choice ch;
+  final bool help;
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final diamond = ch.kind == ShapeKind.decision || ch.kind == ShapeKind.loop;
+    final tile = InkWell(
+      borderRadius: appLook.br(8),
+      onTap: () => Navigator.pop<(Node?,)>(context, (ch.make(),)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CustomPaint(
+            painter: _ShapePainter(ch.kind, cs),
+            child: SizedBox(
+              width: diamond ? 128 : 112,
+              height: diamond ? 40 : 31,
+              child: Center(
+                child: Text(ch.name,
+                    maxLines: 1,
+                    textScaler: TextScaler.noScaling, // it has to fit in the shape
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: BlockColors.text(cs))),
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(ch.example,
+              style: monoStyle(size: 11.5, color: cs.onSurface, height: 1.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (help)
+            Text(ch.help,
+                style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]),
+      ),
+    );
+    return help ? tile : Tooltip(message: ch.help, child: tile);
+  }
+}
+
+class _ShapePainter extends CustomPainter {
+  _ShapePainter(this.kind, this.cs);
+  final ShapeKind kind;
+  final ColorScheme cs;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = (Offset.zero & size).deflate(1);
+    final (fill, stroke) = BlockColors.of(kind, cs);
+    final path = shapePath(kind, r);
+    final line = Paint()
+      ..color = stroke
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    canvas.drawPath(path, Paint()..color = fill);
+    kind == ShapeKind.comment ? drawDashed(canvas, path, line) : canvas.drawPath(path, line);
+    if (kind == ShapeKind.declare) canvas.drawLine(Offset(r.left + 7, r.top), Offset(r.left + 7, r.bottom), line);
+  }
+
+  @override
+  bool shouldRepaint(_ShapePainter old) => old.kind != kind || old.cs != cs;
 }
 
 class _MenuRow extends StatelessWidget {
@@ -587,6 +665,15 @@ Future<BlockAction?> blockMenu(BuildContext context, Rect at, Node n, {required 
         row(BlockAction.select, Icons.select_all, tr('Seleziona più blocchi', 'Select more blocks')),
         const Divider(height: 9),
         row(BlockAction.delete, Icons.delete_outline, tr('Elimina', 'Delete'), color: Theme.of(context).colorScheme.error),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+          child: Text(
+            isWide(context)
+                ? tr('Per spostarlo: trascinarlo su una freccia.', 'To move it: drag it onto an arrow.')
+                : tr('Per spostarlo: tenerlo premuto e trascinarlo su una freccia.', 'To move it: hold it and drag it onto an arrow.'),
+            style: TextStyle(fontSize: 12, height: 1.3, color: context.cs.onSurfaceVariant),
+          ),
+        ),
       ]);
     },
   );

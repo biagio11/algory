@@ -92,6 +92,11 @@ void main() {
         final menu = t.getRect(find.ancestor(of: find.text('Assegna'), matching: find.byType(Material)).first);
         expect((Offset.zero & size).contains(menu.topLeft) && (Offset.zero & size).contains(menu.bottomRight), isTrue);
         expect(menu.inflate(30).contains(at), isTrue, reason: '$menu lontano da $at');
+        expect(menu.contains(at), isFalse, reason: 'il menu copre la freccia');
+        // Categories and examples, as in Flowgorithm.
+        for (final t in ['Leggi e scrivi', 'Variabili', 'Scelta', 'Cicli', 'x = x + 1', 'i da 1 a 10']) {
+          expect(find.text(t).hitTestable(), findsWidgets, reason: t);
+        }
         await p.tap(const Offset(3, 3));
         expect(find.text('Assegna'), findsNothing);
       }
