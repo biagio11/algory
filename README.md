@@ -8,9 +8,13 @@ Pensata per chi a scuola non può installare programmi per Windows.
 ## Cosa fa
 
 - **Editor a blocchi**: Dichiara (Intero, Reale, Stringa, Booleano, anche array), Assegna,
-  Leggi, Scrivi, Se, Mentre, Per, Fai-Mentre, Commento. Si inserisce toccando il **+** su una
-  freccia; toccando un blocco lo si modifica, duplica, copia, taglia o elimina; tenendolo premuto
-  lo si trascina su un altro **+**. Annulla e Ripeti.
+  Leggi, Scrivi, Se, Mentre, Per, Fai-Mentre, Commento. Toccando una freccia (il **+**) si apre lì
+  accanto il menu dei blocchi; toccando un blocco lo si modifica, duplica, copia, taglia o elimina.
+  Annulla e Ripeti.
+- **Spostare e copiare pezzi**: un blocco si trascina su un'altra freccia (al telefono tenendolo
+  premuto). Per prenderne più di uno, **Seleziona più blocchi** (o tenere premuto e lasciare, o
+  Maiusc+clic), poi toccare l'ultimo: quelli in mezzo si trascinano, copiano, tagliano o eliminano
+  insieme, anche da una scheda all'altra. Al computer anche Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A, Canc.
 - **Esecuzione** con console, velocità regolabile e **passo passo** con il blocco evidenziato,
   tabella delle **variabili** (gli array come caselle numerate) e **tabella di traccia**
   (si copia e si incolla in un foglio di calcolo).

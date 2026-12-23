@@ -60,6 +60,20 @@ bool _hasFiles(web.DragEvent e) {
   return types.any((t) => t.toDart == 'Files');
 }
 
+var _menuBlocked = false;
+var _menuReady = false;
+
+void blockBrowserMenu(bool block) {
+  _menuBlocked = block;
+  if (_menuReady) return;
+  _menuReady = true;
+  web.document.addEventListener(
+      'contextmenu',
+      ((web.Event e) {
+        if (_menuBlocked) e.preventDefault();
+      }).toJS);
+}
+
 void listenFileDrops({required void Function(bool over) onHover, required void Function(List<PickedFile>) onDrop}) {
   var depth = 0; // dragenter and dragleave fire for every element crossed
   final doc = web.document;

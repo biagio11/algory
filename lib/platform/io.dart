@@ -20,6 +20,10 @@ Future<List<PickedFile>> pickFiles() => impl.pickFiles();
 void listenFileDrops({required void Function(bool over) onHover, required void Function(List<PickedFile>) onDrop}) =>
     impl.listenFileDrops(onHover: onHover, onDrop: onDrop);
 
+/// Hides the browser's right click menu, or gives it back. (Not Flutter's
+/// BrowserContextMenu: switching that one on and off breaks SelectionArea.)
+void blockBrowserMenu(bool block) => impl.blockBrowserMenu(block);
+
 /// Downloads a text file.
 void downloadText(String text, String name) => impl.downloadText(text, name);
 

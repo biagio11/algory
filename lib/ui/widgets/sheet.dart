@@ -312,6 +312,69 @@ Future<T?> showMenuSheet<T>(BuildContext anchor, {required WidgetBuilder builder
   );
 }
 
+/// Opens a small menu right next to [at], a place on the screen (an arrow or
+/// a block of the diagram), leaving the rest in view. The same on phones.
+Future<T?> showPopup<T>(BuildContext context, Rect at, {required double width, required WidgetBuilder builder}) {
+  final overlay = Navigator.of(context).context.findRenderObject()! as RenderBox;
+  final anchor = at.shift(-overlay.localToGlobal(Offset.zero));
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: tr('Chiudi', 'Close'),
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 120),
+    pageBuilder: (c, _, _) {
+      final theme = Theme.of(c);
+      return CustomSingleChildLayout(
+        delegate: _PopupLayout(anchor, MediaQuery.paddingOf(c)),
+        child: Material(
+          color: theme.bottomSheetTheme.backgroundColor,
+          elevation: 12,
+          shadowColor: Colors.black54,
+          shape: RoundedRectangleBorder(borderRadius: appLook.br(12), side: BorderSide(color: theme.colorScheme.outlineVariant)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: width,
+            child: SingleChildScrollView(padding: const EdgeInsets.all(8), child: builder(c)),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (c, a, _, child) =>
+        FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
+  );
+}
+
+/// Beside the anchor if there is room, else below or above it; always whole
+/// on the screen.
+class _PopupLayout extends SingleChildLayoutDelegate {
+  _PopupLayout(this.at, this.safe);
+  final Rect at;
+  final EdgeInsets safe;
+  static const gap = 10.0, edge = 8.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) =>
+      BoxConstraints.loose(Size(c.maxWidth - edge * 2, c.maxHeight - safe.vertical - edge * 2));
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final top = safe.top + edge, bottom = size.height - safe.bottom - edge;
+    double fit(double v, double lo, double hi) => v < lo || hi < lo ? lo : (v > hi ? hi : v);
+    final y = fit(at.center.dy - 28, top, bottom - child.height);
+    if (at.right + gap + child.width <= size.width - edge) return Offset(at.right + gap, y);
+    if (at.left - gap - child.width >= edge) return Offset(at.left - gap - child.width, y);
+    final x = fit(at.center.dx - child.width / 2, edge, size.width - edge - child.width);
+    if (at.bottom + gap + child.height <= bottom) return Offset(x, at.bottom + gap);
+    if (at.top - gap - child.height >= top) return Offset(x, at.top - gap - child.height);
+    // No room for all of it anywhere: cover the anchor as little as possible.
+    return Offset(x, bottom - at.bottom >= at.top - top ? bottom - child.height : top);
+  }
+
+  @override
+  bool shouldRelayout(_PopupLayout old) => old.at != at || old.safe != safe;
+}
+
 int _sideDepth = 0;
 
 /// Opens a page (settings, privacy...): from the right side on a computer,

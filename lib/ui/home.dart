@@ -45,6 +45,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final _diagram = GlobalKey<DiagramViewState>();
   late final TabController _tabs = TabController(length: 4, vsync: this);
   late final TabController _wideTabs = TabController(length: 2, vsync: this);
+  final _pageFocus = FocusNode();
   bool _panelOpen = false; // phone: bottom panel expanded
   RunState _lastState = RunState.idle;
 
@@ -69,6 +70,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     s.removeListener(_onSettings);
     _tabs.dispose();
     _wideTabs.dispose();
+    _pageFocus.dispose();
     super.dispose();
   }
 
@@ -98,84 +100,137 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
   }
 
-  Node? _owner(List<Node> list) {
-    Node? found;
-    walk(editor.program.body, (n) {
-      for (final l in childLists(n)) {
-        if (identical(l, list)) found = n;
-      }
-    });
-    return found;
-  }
-
-  String _where(DHot h) {
-    String q(Node n) => '«${blockName(n)} ${_cut(blockText(n))}»';
-    if (h.index > 0) return tr('Dopo ', 'After ') + q(h.list[h.index - 1]);
-    final o = _owner(h.list);
-    if (o == null) return tr('All\'inizio del programma', 'At the start of the program');
-    if (o is IfNode) {
-      final yes = identical(h.list, o.thenBody);
-      return tr(
-            'All\'inizio del ramo ${yes ? 'Vero' : 'Falso'} di ',
-            'At the start of the ${yes ? 'True' : 'False'} branch of ',
-          ) +
-          q(o);
-    }
-    return tr('All\'inizio del ciclo ', 'At the start of the loop ') + q(o);
-  }
-
-  static String _cut(String s) => s.length > 28 ? '${s.substring(0, 28)}…' : s;
-
-  Future<void> _onHot(DHot h) async {
-    final picked = await pickBlock(context, clipboard: editor.clipboard, where: _where(h));
+  Future<void> _onHot(DHot h, Rect at) async {
+    _pageFocus.requestFocus();
+    final picked = await insertMenu(context, at, clipboard: editor.clipboard);
     if (picked == null || !mounted) return;
-    var (node, pasted) = picked;
-    if (!pasted) {
-      final edited = await editBlock(context, node, editor.declaredNames(), isNew: true);
-      if (edited == null) return;
-      node = edited;
+    final (node,) = picked;
+    if (node == null) {
+      _clearMarks();
+      editor.paste(h.list, h.index);
+      return;
     }
+    final edited = await editBlock(context, node, editor.declaredNames(), isNew: true);
+    if (edited == null) return;
     _clearMarks();
-    editor.insert(h.list, h.index, node);
+    editor.insert(h.list, h.index, edited);
   }
 
-  void _onMove(Node n, DHot h) {
+  void _onMove(List<Node> nodes, DHot h) {
     _clearMarks();
-    editor.moveTo(n, h.list, h.index);
-    _toast(tr('${blockName(n)} spostato', '${blockName(n)} moved'), undo: true);
+    editor.moveTo(nodes, h.list, h.index);
+    _toast(
+      nodes.length == 1
+          ? tr('${blockName(nodes.first)} spostato', '${blockName(nodes.first)} moved')
+          : tr('${blocksName(nodes)} spostati', '${blocksName(nodes)} moved'),
+      undo: true,
+    );
   }
 
-  Future<void> _onNode(Node n) async {
+  Future<void> _onNode(Node n, Rect at) async {
+    _pageFocus.requestFocus();
     if (!_editable) {
       _toast(tr('Fermare il programma per modificare il diagramma', 'Stop the program to edit the diagram'));
+      return;
+    }
+    if (editor.selection.isNotEmpty || HardwareKeyboard.instance.isShiftPressed) {
+      editor.selectTo(n);
       return;
     }
     final loc = editor.locate(n);
     if (loc == null) return;
     final (list, i) = loc;
-    final a = await blockMenu(context, n, canUp: i > 0, canDown: i < list.length - 1);
+    final a = await blockMenu(context, at, n, canUp: i > 0, canDown: i < list.length - 1);
     if (a == null || !mounted) return;
-    _clearMarks();
     switch (a) {
       case BlockAction.edit:
+        _clearMarks();
         await _edit(n);
       case BlockAction.up:
+        _clearMarks();
         editor.move(n, -1);
       case BlockAction.down:
+        _clearMarks();
         editor.move(n, 1);
-      case BlockAction.duplicate:
-        editor.duplicate(n);
-      case BlockAction.copy:
-        editor.clipboard = n.clone();
-        _toast(tr('Copiato: toccare un + per incollarlo', 'Copied: tap a + to paste it'));
-      case BlockAction.cut:
-        editor.clipboard = n.clone();
-        editor.remove(n);
-        _toast(tr('Tagliato: toccare un + per incollarlo', 'Cut: tap a + to paste it'));
-      case BlockAction.delete:
-        editor.remove(n);
-        _toast(tr('${blockName(n)} eliminato', '${blockName(n)} deleted'), undo: true);
+      case BlockAction.select:
+        editor.selectTo(n);
+      default:
+        _blocksAction(a, [n]);
     }
+  }
+
+  void _onHold(Node n) {
+    _pageFocus.requestFocus();
+    editor.selectTo(n);
+  }
+
+  /// Copy, cut, duplicate or delete, for one block or the selected ones.
+  void _blocksAction(BlockAction a, List<Node> nodes) {
+    if (nodes.isEmpty) return;
+    if (a != BlockAction.copy) _clearMarks();
+    final one = nodes.length == 1;
+    switch (a) {
+      case BlockAction.copy:
+        editor.copy(nodes);
+        _toast(one
+            ? tr('Copiato: toccare un + e poi Incolla', 'Copied: tap a + and then Paste')
+            : tr('${blocksName(nodes)} copiati: toccare un + e poi Incolla', '${blocksName(nodes)} copied: tap a + and then Paste'));
+      case BlockAction.cut:
+        editor.cut(nodes);
+        _toast(one
+            ? tr('Tagliato: toccare un + e poi Incolla', 'Cut: tap a + and then Paste')
+            : tr('${blocksName(nodes)} tagliati: toccare un + e poi Incolla', '${blocksName(nodes)} cut: tap a + and then Paste'));
+      case BlockAction.duplicate:
+        editor.duplicate(nodes);
+      case BlockAction.delete:
+        editor.removeAll(nodes);
+        _toast(
+          one
+              ? tr('${blockName(nodes.first)} eliminato', '${blockName(nodes.first)} deleted')
+              : tr('${blocksName(nodes)} eliminati', '${blocksName(nodes)} deleted'),
+          undo: true,
+        );
+      default:
+        break;
+    }
+  }
+
+  /// Keys for the selected blocks. Only when no text field or button has the
+  /// focus, so that copying and pasting text keeps working.
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent || !node.hasPrimaryFocus || !_editable) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    final kb = HardwareKeyboard.instance;
+    final sel = editor.selection;
+    if (kb.isControlPressed || kb.isMetaPressed) {
+      if (k == LogicalKeyboardKey.keyA) {
+        editor.selectAll();
+      } else if (k == LogicalKeyboardKey.keyC && sel.isNotEmpty) {
+        _blocksAction(BlockAction.copy, sel);
+      } else if (k == LogicalKeyboardKey.keyX && sel.isNotEmpty) {
+        _blocksAction(BlockAction.cut, sel);
+      } else if (k == LogicalKeyboardKey.keyV && editor.clipboard.isNotEmpty) {
+        final r = editor.selectedRange;
+        if (r == null) {
+          _toast(tr('Per incollare: toccare un + e poi Incolla', 'To paste: tap a + and then Paste'));
+        } else {
+          _clearMarks();
+          editor.paste(r.$1, r.$3 + 1);
+        }
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
+    if (sel.isEmpty) return KeyEventResult.ignored;
+    if (k == LogicalKeyboardKey.escape) {
+      editor.clearSelection();
+    } else if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
+      _blocksAction(BlockAction.delete, sel);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   Future<void> _edit(Node n) async {
@@ -193,6 +248,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       SnackBar(
         content: Text(msg),
         behavior: SnackBarBehavior.floating,
+        persist: false, // goes away by itself, also with a button
         width: MediaQuery.sizeOf(context).width > 600 ? 480 : null,
         action: action != null
             ? SnackBarAction(label: action.$1, onPressed: action.$2)
@@ -947,6 +1003,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _diagramArea(bool phone) {
     final cs = context.cs;
     final q = runner.question;
+    final sel = _editable ? editor.selection : const <Node>[];
     return Stack(
       children: [
         Positioned.fill(
@@ -963,10 +1020,32 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               onTapHot: _onHot,
               onTapNode: _onNode,
               onMove: _onMove,
+              onHold: _onHold,
+              onTapEmpty: () {
+                _pageFocus.requestFocus();
+                editor.clearSelection();
+              },
+              selection: sel,
             ),
           ),
         ),
-        if (q == null)
+        if (sel.isNotEmpty)
+          Positioned(
+            left: 10,
+            right: phone ? 10 : 68, // next to the zoom buttons
+            bottom: 10,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SelectionBar(
+                  nodes: sel,
+                  onAction: (a) => _blocksAction(a, sel),
+                  onClose: editor.clearSelection,
+                ),
+              ),
+            ),
+          ),
+        if (q == null && (sel.isEmpty || !phone))
           Positioned(
             right: 10,
             bottom: 10,
@@ -1296,7 +1375,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             const SingleActivator(LogicalKeyboardKey.f10): _step,
           },
           child: Focus(
+            focusNode: _pageFocus,
             autofocus: true,
+            onKeyEvent: _onKey,
             child: Scaffold(
               appBar: _appBar(phone),
               body: SafeArea(

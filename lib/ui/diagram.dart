@@ -5,6 +5,7 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/services.dart';
 import '../app/settings.dart';
 import '../app/theme.dart';
 import '../model/program.dart';
+import '../platform/io.dart';
 
 enum ShapeKind { terminal, declare, assign, input, output, decision, loop, hexagon, comment, other }
 
@@ -42,10 +44,13 @@ class DLabel {
   final bool positive; // Vero (true) or Falso (false)
 }
 
-/// A "+" point on an arrow: a new block goes at position [index] of [list].
+/// An arrow with its "+" point: a new block goes at position [index] of
+/// [list]. The whole arrow, from [top] to [bottom], can be clicked.
 class DHot {
-  DHot(this.center, this.list, this.index);
+  DHot(this.center, this.list, this.index, {required this.top, required this.bottom, required this.arrow});
   final Offset center;
+  final double top, bottom;
+  final bool arrow; // has an arrow head at the bottom
   final List<Node> list;
   final int index;
 }
@@ -88,6 +93,7 @@ class DiagramLayout {
   final hots = <DHot>[];
   final dots = <Offset>[]; // junctions where two paths meet
   final rects = Map<Node, Rect>.identity();
+  final areas = Map<Node, Rect>.identity(); // blocks with everything inside them
   Size size = Size.zero;
 
   // Room between blocks, from Personalizza.
@@ -203,11 +209,13 @@ class DiagramLayout {
     for (var i = 0; i <= list.length; i++) {
       final arrow = i < list.length ? _arrowIntoTop(list[i]) : arrowAtEnd;
       lines.add(DLine([Offset(cx, y), Offset(cx, y + gap)], arrow: arrow));
-      hots.add(DHot(Offset(cx, y + gap / 2 - (arrow ? 3 : 0)), list, i));
+      hots.add(DHot(Offset(cx, y + gap / 2 - (arrow ? 3 : 0)), list, i, top: y, bottom: y + gap, arrow: arrow));
       y += gap;
       if (i < list.length) {
         _placeNode(list[i], cx, y);
-        y += _node(list[i]).h;
+        final m = _node(list[i]);
+        areas[list[i]] = Rect.fromLTRB(cx - m.l, y, cx + m.r, y + m.h);
+        y += m.h;
       }
     }
   }
@@ -300,13 +308,25 @@ class DiagramLayout {
     var bd = radius;
     for (final h in hots) {
       if (where != null && !where(h)) continue;
-      final d = (h.center - p).distance;
+      var d = (h.center - p).distance;
+      // Anywhere along the arrow counts, not only the "+".
+      if (p.dy >= h.top && p.dy <= h.bottom) d = math.min(d, (h.center.dx - p.dx).abs());
       if (d < bd) {
         bd = d;
         best = h;
       }
     }
     return best;
+  }
+
+  /// The area taken by [nodes], blocks one after the other.
+  Rect? areaOf(List<Node> nodes) {
+    Rect? r;
+    for (final n in nodes) {
+      final a = areas[n];
+      if (a != null) r = r == null ? a : r.expandToInclude(a);
+    }
+    return r?.inflate(9);
   }
 
   Node? nodeAt(Offset p) {
@@ -421,7 +441,9 @@ class DiagramPainter extends CustomPainter {
     this.current,
     this.error,
     this.hoverHot,
-    this.dragNode,
+    this.activeNode,
+    this.selection = const [],
+    this.drag = const [],
     this.dragPos,
     this.dropHot,
     required this.pattern,
@@ -434,7 +456,9 @@ class DiagramPainter extends CustomPainter {
   final Node? current;
   final Node? error;
   final DHot? hoverHot;
-  final Node? dragNode;
+  final Node? activeNode; // its menu is open
+  final List<Node> selection;
+  final List<Node> drag; // the blocks being moved
   final Offset? dragPos;
   final DHot? dropHot;
   final String pattern;
@@ -446,6 +470,18 @@ class DiagramPainter extends CustomPainter {
     _pattern(canvas, size, s, o);
     canvas.translate(o.dx, o.dy);
     canvas.scale(s);
+
+    final area = layout.areaOf(selection);
+    if (area != null) {
+      final rr = RRect.fromRectAndRadius(area, Radius.circular(appLook.radius(10)));
+      canvas.drawRRect(rr, Paint()..color = cs.primary.withValues(alpha: .13));
+      canvas.drawRRect(
+          rr,
+          Paint()
+            ..color = cs.primary
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+    }
 
     final lineColor = cs.onSurfaceVariant.withValues(alpha: .85);
     final loopColor = BlockColors.stroke(ShapeKind.loop, cs);
@@ -490,7 +526,8 @@ class DiagramPainter extends CustomPainter {
       final path = shapePath(sh.kind, sh.rect);
       final isErr = sh.node != null && identical(sh.node, error);
       final isCur = sh.node != null && identical(sh.node, current) && !isErr;
-      final isDrag = sh.node != null && dragNode != null && _inside(sh.node!, dragNode!);
+      final isDrag = sh.node != null && drag.any((d) => _inside(sh.node!, d));
+      final isOpen = sh.node != null && identical(sh.node, activeNode);
       final accent = isErr ? cs.error : cs.primary;
       if ((isCur || isErr) && appLook.glow) {
         canvas.drawPath(
@@ -505,9 +542,9 @@ class DiagramPainter extends CustomPainter {
       canvas.saveLayer(sh.rect.inflate(20), Paint()..color = Colors.white.withValues(alpha: isDrag ? .35 : 1));
       canvas.drawPath(path, Paint()..color = f);
       final sp = Paint()
-        ..color = isCur || isErr ? accent : stroke
+        ..color = isCur || isErr || isOpen ? accent : stroke
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isCur || isErr ? 3.2 : 1.8;
+        ..strokeWidth = isCur || isErr || isOpen ? 3.2 : 1.8;
       if (sh.kind == ShapeKind.comment) {
         _dashed(canvas, path, sp);
       } else {
@@ -543,9 +580,21 @@ class DiagramPainter extends CustomPainter {
         final drop = identical(h, dropHot);
         final hover = identical(h, hoverHot) || drop;
         final r = drop ? 13.0 : (hover ? 11.0 : 8.5);
-        if (dragNode != null && !drop) {
+        if (drag.isNotEmpty && !drop) {
           canvas.drawCircle(h.center, 5, Paint()..color = cs.primary.withValues(alpha: .5));
           continue;
+        }
+        if (hover) {
+          // The whole arrow lights up: that is where the block goes.
+          final a = Offset(h.center.dx, h.top + 1), b = Offset(h.center.dx, h.bottom);
+          canvas.drawLine(
+              a,
+              b - Offset(0, h.arrow ? 5 : 1),
+              Paint()
+                ..color = cs.primary
+                ..strokeWidth = appLook.lineW + 1.6
+                ..strokeCap = StrokeCap.round);
+          if (h.arrow) _arrow(canvas, a, b, cs.primary);
         }
         if (drop) {
           canvas.drawCircle(
@@ -566,8 +615,9 @@ class DiagramPainter extends CustomPainter {
       }
     }
 
-    // The block being moved follows the finger.
-    final dn = dragNode, dpos = dragPos;
+    // The blocks being moved follow the finger: the first one, with how many
+    // there are.
+    final dn = drag.firstOrNull, dpos = dragPos;
     if (dn != null && dpos != null) {
       final r = layout.rects[dn];
       if (r != null) {
@@ -575,6 +625,16 @@ class DiagramPainter extends CustomPainter {
         final (fill, stroke) = BlockColors.of(kind, cs);
         final moved = r.shift(dpos - r.center);
         final path = shapePath(kind, moved);
+        if (drag.length > 1) {
+          final under = path.shift(const Offset(7, 7));
+          canvas.drawPath(under, Paint()..color = fill);
+          canvas.drawPath(
+              under,
+              Paint()
+                ..color = stroke
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.8);
+        }
         canvas.drawShadow(path, Colors.black, 8, false);
         canvas.drawPath(path, Paint()..color = fill);
         canvas.drawPath(
@@ -585,6 +645,16 @@ class DiagramPainter extends CustomPainter {
               ..strokeWidth = 2.4);
         final sh = layout.shapes.firstWhere((x) => identical(x.node, dn));
         sh.painter.paint(canvas, moved.center - Offset(sh.painter.width / 2, sh.painter.height / 2));
+        if (drag.length > 1) {
+          final tp = TextPainter(
+            text: TextSpan(
+                text: '${drag.length}',
+                style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w700, color: cs.onPrimary)),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          canvas.drawCircle(moved.topRight, 12, Paint()..color = cs.primary);
+          tp.paint(canvas, moved.topRight - Offset(tp.width / 2, tp.height / 2));
+        }
       }
     }
   }
@@ -690,7 +760,9 @@ class DiagramPainter extends CustomPainter {
       old.error != error ||
       old.showHots != showHots ||
       old.hoverHot != hoverHot ||
-      old.dragNode != dragNode ||
+      old.activeNode != activeNode ||
+      !listEquals(old.selection, selection) ||
+      old.drag != drag ||
       old.dragPos != dragPos ||
       old.dropHot != dropHot ||
       old.cs != cs ||
@@ -733,6 +805,9 @@ class DiagramView extends StatefulWidget {
     required this.onTapHot,
     required this.onTapNode,
     required this.onMove,
+    required this.onTapEmpty,
+    required this.onHold,
+    this.selection = const [],
     this.current,
     this.error,
   });
@@ -741,9 +816,17 @@ class DiagramView extends StatefulWidget {
   final int version;
   final int viewKey;
   final bool editable;
-  final void Function(DHot hot) onTapHot;
-  final void Function(Node node) onTapNode;
-  final void Function(Node node, DHot hot) onMove;
+
+  /// Taps on an arrow or a block, with its place on the screen: it stays
+  /// highlighted until the future ends (the menu is closed).
+  final Future<void> Function(DHot hot, Rect at) onTapHot;
+  final Future<void> Function(Node node, Rect at) onTapNode;
+  final void Function(List<Node> nodes, DHot hot) onMove;
+  final VoidCallback onTapEmpty;
+  final void Function(Node node) onHold; // held and let go without moving it
+
+  /// Blocks chosen together. While there are any, the "+" are hidden.
+  final List<Node> selection;
   final Node? current;
   final Node? error;
 
@@ -773,8 +856,12 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
 
   DHot? _hoverHot;
   bool _hoverAny = false;
-  Node? _drag;
+  DHot? _openHot;
+  Node? _openNode;
+  List<Node> _drag = const [];
   Offset? _dragPos;
+  Offset _down = Offset.zero, _dragFrom = Offset.zero;
+  bool _dragMoved = false;
   DHot? _dropHot;
 
   @override
@@ -791,6 +878,7 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
 
   @override
   void dispose() {
+    blockBrowserMenu(false);
     _fling?.dispose();
     _anim.dispose();
     _xf.dispose();
@@ -871,16 +959,27 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
     _s0 = _s;
     _o0 = _o;
     _f0 = d.localFocalPoint;
+    // With the mouse a block is dragged right away, without holding it.
+    // The block is the one under the button press: a quick movement may
+    // already be far from it.
+    if (d.kind == PointerDeviceKind.mouse && d.pointerCount == 1 && _dragStart(_down)) _dragUpdate(d.localFocalPoint);
   }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
-    if (_drag != null) return;
+    if (_drag.isNotEmpty) {
+      _dragUpdate(d.localFocalPoint);
+      return;
+    }
     final s = (_s0 * d.scale).clamp(minScale, maxScale);
     final scene = (_f0 - _o0) / _s0;
     _set(s, d.localFocalPoint - scene * s);
   }
 
   void _onScaleEnd(ScaleEndDetails d) {
+    if (_drag.isNotEmpty) {
+      _dragEnd();
+      return;
+    }
     final v = d.velocity.pixelsPerSecond;
     if (d.pointerCount > 1 || v.distance < 120) return;
     final sx = FrictionSimulation(.08, _o.dx, v.dx), sy = FrictionSimulation(.08, _o.dy, v.dy);
@@ -911,16 +1010,99 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
 
   double get _hotRadius => math.max(16, 26 / _s);
 
-  // Moving a block: hold it, drag it onto a "+", let go.
+  bool get _hotsOn => widget.editable && widget.selection.isEmpty;
+
+  /// What is at [p]: a block, or else the arrow near it. The arrows are easy
+  /// to hit even when the diagram is small, but never take taps from a block.
+  (DHot?, Node?) _hit(Offset p) {
+    final n = _layout!.nodeAt(p);
+    if (n != null || !_hotsOn) return (null, n);
+    return (_layout!.hotAt(p, _hotRadius), null);
+  }
+
+  /// The place on the screen of [r], a rectangle of the diagram, without the
+  /// parts scrolled out of view.
+  Rect _onScreen(Rect r) {
+    final box = context.findRenderObject()! as RenderBox;
+    final v = Rect.fromPoints(r.topLeft * _s + _o, r.bottomRight * _s + _o);
+    double x(double a) => a.clamp(0.0, _vp.width);
+    double y(double a) => a.clamp(0.0, _vp.height);
+    return Rect.fromLTRB(x(v.left), y(v.top), x(v.right), y(v.bottom)).shift(box.localToGlobal(Offset.zero));
+  }
+
+  Future<void> _tap(Offset local) async {
+    final l = _layout!;
+    final (h, n) = _hit(_scene(local));
+    if (h == null && n == null) {
+      widget.onTapEmpty();
+      return;
+    }
+    setState(() {
+      _openHot = h;
+      _openNode = widget.editable && widget.selection.isEmpty ? n : null;
+    });
+    try {
+      if (h != null) {
+        await widget.onTapHot(h, _onScreen(Rect.fromCircle(center: h.center, radius: 11)));
+      } else {
+        await widget.onTapNode(n!, _onScreen(l.rects[n]!));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _openHot = null;
+          _openNode = null;
+        });
+      }
+    }
+  }
+
+  // Moving blocks: hold one (or just drag it, with the mouse) and let it go
+  // on a "+". From the selected area all the selected blocks move together.
+  bool _dragStart(Offset local) {
+    if (!widget.editable) return false;
+    final l = _layout!;
+    final p = _scene(local);
+    final sel = widget.selection;
+    final n = l.nodeAt(p);
+    final nodes = (l.areaOf(sel)?.contains(p) ?? false) ? sel : [?n];
+    if (nodes.isEmpty) return false;
+    _stopMotion();
+    setState(() {
+      _drag = nodes;
+      _dragPos = p;
+      _dragFrom = local;
+      _dragMoved = false;
+    });
+    return true;
+  }
+
+  void _dragEnd({bool held = false}) {
+    final nodes = _drag, h = _dropHot;
+    final still = !_dragMoved;
+    setState(() {
+      _drag = const [];
+      _dragPos = null;
+      _dropHot = null;
+    });
+    if (still) {
+      final n = held ? _layout!.nodeAt(_scene(_dragFrom)) : null;
+      // Without holding, it was a click with a hand that trembles.
+      n != null ? widget.onHold(n) : _tap(_dragFrom);
+    } else if (h != null) {
+      widget.onMove(nodes, h);
+    }
+  }
+
   bool _canDrop(DHot h) {
-    final n = _drag;
-    if (n == null) return false;
-    if (listInside(h.list, n)) return false;
-    final i = h.list.indexWhere((x) => identical(x, n));
-    return !(i >= 0 && (h.index == i || h.index == i + 1));
+    if (_drag.isEmpty || _drag.any((n) => listInside(h.list, n))) return false;
+    final i = h.list.indexWhere((x) => identical(x, _drag.first));
+    return !(i >= 0 && h.index >= i && h.index <= i + _drag.length);
   }
 
   void _dragUpdate(Offset local) {
+    if (!_dragMoved && (local - _dragFrom).distance < 6) return;
+    _dragMoved = true;
     final l = _layout!;
     final p = _scene(local);
     setState(() {
@@ -963,15 +1145,18 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
       }
       return Listener(
         onPointerSignal: _onSignal,
-        onPointerDown: (_) => _stopMotion(),
+        onPointerDown: (e) {
+          _down = e.localPosition;
+          _stopMotion();
+        },
         child: MouseRegion(
-          cursor: _drag != null
+          cursor: _drag.isNotEmpty
               ? SystemMouseCursors.grabbing
               : (_hoverAny ? SystemMouseCursors.click : SystemMouseCursors.grab),
           onHover: (e) {
             final p = _scene(e.localPosition);
-            final h = widget.editable ? layout.hotAt(p, _hotRadius) : null;
-            final any = h != null || layout.nodeAt(p) != null;
+            final (h, n) = _hit(p);
+            final any = h != null || n != null;
             if (!identical(h, _hoverHot) || any != _hoverAny) {
               setState(() {
                 _hoverHot = h;
@@ -979,49 +1164,31 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
               });
             }
           },
-          onExit: (_) => setState(() {
-            _hoverHot = null;
-            _hoverAny = false;
-          }),
+          // The right click opens our menus, not the browser's, but only
+          // here: text fields keep theirs.
+          onEnter: (_) => blockBrowserMenu(true),
+          onExit: (_) {
+            blockBrowserMenu(false);
+            setState(() {
+              _hoverHot = null;
+              _hoverAny = false;
+            });
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onScaleStart: _onScaleStart,
             onScaleUpdate: _onScaleUpdate,
             onScaleEnd: _onScaleEnd,
-            onTapUp: (d) {
-              final p = _scene(d.localPosition);
-              if (widget.editable) {
-                final h = layout.hotAt(p, _hotRadius);
-                if (h != null) {
-                  widget.onTapHot(h);
-                  return;
-                }
-              }
-              final n = layout.nodeAt(p);
-              if (n != null) widget.onTapNode(n);
-            },
+            onTapUp: (d) => _tap(d.localPosition),
+            onSecondaryTapUp: (d) => _tap(d.localPosition),
             onLongPressStart: (d) {
-              if (!widget.editable) return;
-              final n = layout.nodeAt(_scene(d.localPosition));
-              if (n == null) return;
-              HapticFeedback.mediumImpact();
-              _stopMotion();
-              setState(() {
-                _drag = n;
-                _dragPos = _scene(d.localPosition);
-              });
+              if (_dragStart(d.localPosition)) HapticFeedback.mediumImpact();
             },
             onLongPressMoveUpdate: (d) {
-              if (_drag != null) _dragUpdate(d.localPosition);
+              if (_drag.isNotEmpty) _dragUpdate(d.localPosition);
             },
             onLongPressEnd: (_) {
-              final n = _drag, h = _dropHot;
-              setState(() {
-                _drag = null;
-                _dragPos = null;
-                _dropHot = null;
-              });
-              if (n != null && h != null) widget.onMove(n, h);
+              if (_drag.isNotEmpty) _dragEnd(held: true);
             },
             child: CustomPaint(
               size: c.biggest,
@@ -1029,11 +1196,13 @@ class DiagramViewState extends State<DiagramView> with TickerProviderStateMixin 
                 layout: layout,
                 cs: cs,
                 xf: _xf,
-                showHots: widget.editable,
+                showHots: _hotsOn || _drag.isNotEmpty,
                 current: widget.current,
                 error: widget.error,
-                hoverHot: _hoverHot,
-                dragNode: _drag,
+                hoverHot: _openHot ?? _hoverHot,
+                activeNode: _openNode,
+                selection: widget.selection,
+                drag: _drag,
                 dragPos: _dragPos,
                 dropHot: _dropHot,
                 pattern: appLook.canvas,

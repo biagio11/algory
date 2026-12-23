@@ -40,7 +40,7 @@ class Editor extends ChangeNotifier {
   int active = 0;
   int version = 0;
   int loadCount = 0; // another diagram is shown
-  Node? clipboard;
+  List<Node> clipboard = const []; // one or more blocks in a row, shared by the tabs
 
   Doc get doc => docs[active];
   Program get program => doc.program;
@@ -96,6 +96,7 @@ class Editor extends ChangeNotifier {
 
   void _shown() {
     loadCount++;
+    _selA = _selB = null;
     _changed();
   }
 
@@ -210,42 +211,123 @@ class Editor extends ChangeNotifier {
     });
   }
 
-  /// Moves [n] to position [index] of [list] (a "+" point).
-  void moveTo(Node n, List<Node> list, int index) {
-    final loc = locate(n);
+  // ---------------------------------------------------------- selection
+
+  // The selection is always a run of blocks one after the other in the same
+  // list, so it can be moved or pasted anywhere and stay a valid program.
+  Node? _selA, _selB;
+
+  /// Where the selection is: its list, the first and the last position.
+  (List<Node>, int, int)? get selectedRange {
+    final a = _selA, b = _selB;
+    if (a == null || b == null) return null;
+    final pa = _path(a), pb = _path(b);
+    if (pa == null || pb == null) return null; // gone, for example after undo
+    // The deepest list that holds both: a block inside a loop or a branch
+    // counts as the whole loop or "if" when the other one is outside.
+    var d = 0;
+    while (d + 1 < pa.length && d + 1 < pb.length && identical(pa[d + 1].$1, pb[d + 1].$1)) {
+      d++;
+    }
+    final i = pa[d].$2, j = pb[d].$2;
+    return (pa[d].$1, i < j ? i : j, i < j ? j : i);
+  }
+
+  /// The selected blocks, in order; empty when nothing is selected.
+  List<Node> get selection {
+    final r = selectedRange;
+    return r == null ? const [] : r.$1.sublist(r.$2, r.$3 + 1);
+  }
+
+  /// Selects [n], or everything from the first selected block to [n].
+  void selectTo(Node n) {
+    if (selection.isEmpty) _selA = n;
+    _selB = n;
+    notifyListeners();
+  }
+
+  void selectAll() {
+    if (program.body.isEmpty) return;
+    _selA = program.body.first;
+    _selB = program.body.last;
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (_selA == null) return;
+    _selA = _selB = null;
+    notifyListeners();
+  }
+
+  /// The lists and positions that lead to [n], from the main one down.
+  List<(List<Node>, int)>? _path(Node n, [List<Node>? list]) {
+    final l = list ?? program.body;
+    for (var i = 0; i < l.length; i++) {
+      if (identical(l[i], n)) return [(l, i)];
+      for (final c in childLists(l[i])) {
+        final r = _path(n, c);
+        if (r != null) return [(l, i), ...r];
+      }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------- blocks
+
+  // These work on [nodes], one or more blocks in a row in the same list, and
+  // leave nothing selected.
+
+  /// Moves [nodes] to position [index] of [list] (a "+" point).
+  void moveTo(List<Node> nodes, List<Node> list, int index) {
+    final loc = nodes.isEmpty ? null : locate(nodes.first);
     if (loc == null) return;
     final (from, i) = loc;
+    final n = nodes.length;
+    if (identical(from, list) && index >= i && index <= i + n) return;
+    _selA = _selB = null;
     change(() {
-      from.removeAt(i);
-      var j = index;
-      if (identical(from, list) && i < j) j--;
-      list.insert(j.clamp(0, list.length), n);
+      from.removeRange(i, i + n);
+      final j = identical(from, list) && i < index ? index - n : index;
+      list.insertAll(j.clamp(0, list.length), nodes);
     });
   }
 
-  /// Puts a copy of [n] right after it.
-  void duplicate(Node n) {
-    final loc = locate(n);
-    if (loc == null) return;
-    change(() => loc.$1.insert(loc.$2 + 1, n.clone()));
+  void copy(List<Node> nodes) {
+    clipboard = _clone(nodes);
+    _selA = _selB = null;
+    notifyListeners();
   }
+
+  void cut(List<Node> nodes) {
+    clipboard = _clone(nodes);
+    removeAll(nodes);
+  }
+
+  /// Puts a copy of [nodes] right after them.
+  void duplicate(List<Node> nodes) {
+    final loc = nodes.isEmpty ? null : locate(nodes.first);
+    if (loc == null) return;
+    _selA = _selB = null;
+    change(() => loc.$1.insertAll(loc.$2 + nodes.length, _clone(nodes)));
+  }
+
+  /// Puts the copied blocks at position [index] of [list].
+  void paste(List<Node> list, int index) {
+    if (clipboard.isEmpty) return;
+    _selA = _selB = null;
+    change(() => list.insertAll(index.clamp(0, list.length), _clone(clipboard)));
+  }
+
+  void removeAll(List<Node> nodes) {
+    final loc = nodes.isEmpty ? null : locate(nodes.first);
+    if (loc == null) return;
+    _selA = _selB = null;
+    change(() => loc.$1.removeRange(loc.$2, loc.$2 + nodes.length));
+  }
+
+  static List<Node> _clone(List<Node> nodes) => [for (final n in nodes) n.clone()];
 
   void insert(List<Node> list, int index, Node n) => change(() => list.insert(index.clamp(0, list.length), n));
-
-  void remove(Node n) => change(() => _removeFrom(program.body, n));
-
-  bool _removeFrom(List<Node> list, Node n) {
-    for (var i = 0; i < list.length; i++) {
-      if (identical(list[i], n)) {
-        list.removeAt(i);
-        return true;
-      }
-      for (final c in childLists(list[i])) {
-        if (_removeFrom(c, n)) return true;
-      }
-    }
-    return false;
-  }
 
   /// Moves a block one place up or down in its list.
   void move(Node n, int delta) {

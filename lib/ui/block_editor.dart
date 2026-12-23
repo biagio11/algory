@@ -1,4 +1,4 @@
-/// The sheets to fill in a block, choose a new one and act on one.
+/// The form to fill in a block and the menus of the arrows and the blocks.
 library;
 
 import 'dart:math' as math;
@@ -431,123 +431,109 @@ class _Choice {
   String get help => tr(helpIt, helpEn);
 }
 
-final _groups = <(String, String, List<_Choice>)>[
-  ('Variabili', 'Variables', [
+/// In rows of two, as they appear in the menu.
+final _choices = <List<_Choice>>[
+  [
     _Choice('Dichiara', 'Declare', ShapeKind.declare, DeclareNode.new, 'crea una variabile', 'creates a variable', 'x: Intero'),
     _Choice('Assegna', 'Assign', ShapeKind.assign, AssignNode.new, 'mette un valore', 'stores a value', 'x = x + 1'),
-  ]),
-  ('Ingresso e uscita', 'Input and output', [
+  ],
+  [
     _Choice('Leggi', 'Input', ShapeKind.input, InputNode.new, 'chiede un valore', 'asks for a value', 'Leggi x'),
     _Choice('Scrivi', 'Output', ShapeKind.output, OutputNode.new, 'mostra un testo', 'shows a text', '"x vale " & x'),
-  ]),
-  ('Scelte e cicli', 'Choices and loops', [
+  ],
+  [
     _Choice('Se', 'If', ShapeKind.decision, IfNode.new, 'sceglie tra due strade', 'picks one of two paths', 'x > 0'),
     _Choice('Mentre', 'While', ShapeKind.loop, WhileNode.new, 'ripete finché è vero', 'repeats while true', 'x < 10'),
+  ],
+  [
     _Choice('Per', 'For', ShapeKind.hexagon, ForNode.new, 'ripete contando', 'repeats counting', 'i da 1 a 10'),
     _Choice('Fai-Mentre', 'Do-While', ShapeKind.loop, DoNode.new, 'fa, poi controlla', 'runs, then checks', 'x != 0'),
-  ]),
-  ('Altro', 'Other', [
+  ],
+  [
     _Choice('Commento', 'Comment', ShapeKind.comment, CommentNode.new, 'una nota, non fa nulla', 'a note, does nothing', '// ...'),
-  ]),
+  ],
 ];
 
-/// Asks which block to insert. Returns a new block, or the pasted one.
-/// [where] says where it goes ("dopo …"), shown under the title.
-Future<(Node, bool)?> pickBlock(BuildContext context, {Node? clipboard, String? where}) {
-  return showSheet<(Node, bool)>(
+/// "Assegna" for one block, "3 blocchi" for more.
+String blocksName(List<Node> nodes) =>
+    nodes.length == 1 ? blockName(nodes.first) : tr('${nodes.length} blocchi', '${nodes.length} blocks');
+
+/// The menu of an arrow, next to it: paste, or a new block to insert.
+/// Returns the new block, or null for "paste"; nothing if it was closed.
+Future<(Node?,)?> insertMenu(BuildContext context, Rect at, {required List<Node> clipboard}) {
+  return showPopup<(Node?,)>(
     context,
-    wide: true,
-    builder: (context) {
-      final cs = Theme.of(context).colorScheme;
-      return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: kSheetPad,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SheetHeader(
-                title: tr('Inserisci un blocco', 'Insert a block'),
-                subtitle: where,
-                leading: Icon(Icons.add_circle_outline, color: cs.primary),
-              ),
-              const SizedBox(height: 10),
-              if (clipboard != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: appLook.br(10)),
-                    ),
-                    onPressed: () => Navigator.pop(context, (clipboard.clone(), true)),
-                    icon: const Icon(Icons.content_paste),
-                    label: Text('${tr('Incolla', 'Paste')}: ${blockName(clipboard)} ${_short(blockText(clipboard))}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-              for (final (it, en, list) in _groups) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
-                  child: Text(tr(it, en).toUpperCase(), style: labelStyle(size: 11, color: cs.primary)),
-                ),
-                LayoutBuilder(builder: (context, c) {
-                  final cols = c.maxWidth > 520 ? 4 : 2;
-                  final w = (c.maxWidth - (cols - 1) * 8) / cols;
-                  return Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final ch in list) SizedBox(width: w, child: _ChoiceCard(ch)),
-                  ]);
-                }),
-              ],
-              const SizedBox(height: 12),
-              Row(children: [
-                Icon(Icons.pan_tool_alt_outlined, size: 16, color: cs.onSurfaceVariant),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                      tr('Per spostare un blocco: tenerlo premuto e trascinarlo su un +.',
-                          'To move a block: hold it and drag it onto a +.'),
-                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                ),
-              ]),
-            ]),
-          ),
-      );
-    },
+    at,
+    width: 280,
+    builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (clipboard.isNotEmpty) ...[
+        _MenuRow(
+          icon: Icons.content_paste,
+          label: '${tr('Incolla', 'Paste')} ${clipboard.length == 1 ? '«${_short(blockText(clipboard.first))}»' : blocksName(clipboard)}',
+          onTap: () => Navigator.pop(context, (null,)),
+        ),
+        const Divider(height: 9),
+      ],
+      for (final row in _choices)
+        Row(children: [for (final ch in row) Expanded(child: _ChoiceTile(ch))]),
+    ]),
   );
 }
 
-class _ChoiceCard extends StatelessWidget {
-  const _ChoiceCard(this.ch);
+class _ChoiceTile extends StatelessWidget {
+  const _ChoiceTile(this.ch);
   final _Choice ch;
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final (fill, stroke) = BlockColors.of(ch.kind, cs);
-    // A light tint of the block colour, so the text keeps its contrast in
-    // both themes (a half mix turned muddy on dark backgrounds).
-    final bg = Color.lerp(cs.surfaceContainerHigh, fill, cs.brightness == Brightness.dark ? .1 : .45)!;
-    final accent = readableOn(bg, [fill, stroke], toward: cs.onSurface);
-    return Material(
-      color: bg,
-      shape: RoundedRectangleBorder(
-        borderRadius: appLook.br(10),
-        side: BorderSide(color: accent.withValues(alpha: .5)),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return Tooltip(
+      message: '${ch.help}\n${ch.example}',
+      waitDuration: const Duration(milliseconds: 500),
       child: InkWell(
-        onTap: () => Navigator.pop(context, (ch.make(), false)),
+        borderRadius: appLook.br(8),
+        onTap: () => Navigator.pop<(Node?,)>(context, (ch.make(),)),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
           child: Row(children: [
-            BlockIcon(kind: ch.kind, color: stroke, size: 22),
+            BlockIcon(kind: ch.kind, color: BlockColors.stroke(ch.kind, cs), size: 22),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(ch.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: cs.onSurface)),
-                Text(ch.help, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 2),
-                Text(ch.example, style: monoStyle(size: 11.5, color: accent), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
+              child: Text(ch.name,
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: cs.onSurface),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.label, required this.onTap, this.color});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Opacity(
+      opacity: onTap == null ? .35 : 1,
+      child: InkWell(
+        borderRadius: appLook.br(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(children: [
+            Icon(icon, size: 20, color: color ?? cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(label,
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: color ?? cs.onSurface),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
             ),
           ]),
         ),
@@ -577,77 +563,101 @@ Color readableOn(Color bg, List<Color> options, {Color? toward}) {
 
 String _short(String s) => s.length > 30 ? '${s.substring(0, 30)}…' : s;
 
-enum BlockAction { edit, up, down, copy, cut, duplicate, delete }
+enum BlockAction { edit, up, down, select, copy, cut, duplicate, delete }
 
-Future<BlockAction?> blockMenu(BuildContext context, Node n, {required bool canUp, required bool canDown}) {
-  return showSheet<BlockAction>(
+/// The menu of a block, next to it.
+Future<BlockAction?> blockMenu(BuildContext context, Rect at, Node n, {required bool canUp, required bool canDown}) {
+  return showPopup<BlockAction>(
     context,
+    at,
+    width: 230,
     builder: (context) {
-      final cs = Theme.of(context).colorScheme;
-      final kind = kindOf(n);
-      final (_, stroke) = BlockColors.of(kind, cs);
-      Widget tile(BlockAction a, IconData icon, String label, {bool enabled = true, Color? color}) => Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Material(
-                color: cs.surfaceContainerHigh,
-                shape: RoundedRectangleBorder(borderRadius: appLook.br(10)),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: enabled ? () => Navigator.pop(context, a) : null,
-                  child: Opacity(
-                    opacity: enabled ? 1 : .35,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(children: [
-                        Icon(icon, color: color ?? cs.onSurface),
-                        const SizedBox(height: 4),
-                        Text(label, style: TextStyle(fontSize: 12.5, color: color ?? cs.onSurface)),
-                      ]),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-      return SafeArea(
-        top: false,
-        child: Padding(
-          padding: kSheetPad,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SheetHeader(title: blockName(n), subtitle: blockText(n), leading: BlockIcon(kind: kind, color: stroke, size: 24)),
-            const SizedBox(height: 14),
-            if (n is! UnknownNode)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: () => Navigator.pop(context, BlockAction.edit),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: Text(tr('Modifica', 'Edit')),
-                ),
-              ),
-            const SizedBox(height: 4),
-            Row(children: [
-              tile(BlockAction.up, Icons.arrow_upward, tr('Su', 'Up'), enabled: canUp),
-              tile(BlockAction.down, Icons.arrow_downward, tr('Giù', 'Down'), enabled: canDown),
-              tile(BlockAction.duplicate, Icons.control_point_duplicate, tr('Duplica', 'Duplicate')),
-            ]),
-            Row(children: [
-              tile(BlockAction.copy, Icons.copy, tr('Copia', 'Copy')),
-              tile(BlockAction.cut, Icons.content_cut, tr('Taglia', 'Cut')),
-              tile(BlockAction.delete, Icons.delete_outline, tr('Elimina', 'Delete'), color: cs.error),
-            ]),
-            const SizedBox(height: 6),
-            Text(
-              tr('Suggerimento: tenere premuto il blocco nel diagramma e trascinarlo su un + per spostarlo.',
-                  'Tip: hold the block in the diagram and drag it onto a + to move it.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-          ]),
-        ),
-      );
+      Widget row(BlockAction a, IconData icon, String label, {bool enabled = true, Color? color}) =>
+          _MenuRow(icon: icon, label: label, color: color, onTap: enabled ? () => Navigator.pop(context, a) : null);
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (n is! UnknownNode) row(BlockAction.edit, Icons.edit_outlined, tr('Modifica', 'Edit')),
+        Row(children: [
+          Expanded(child: row(BlockAction.up, Icons.arrow_upward, tr('Su', 'Up'), enabled: canUp)),
+          Expanded(child: row(BlockAction.down, Icons.arrow_downward, tr('Giù', 'Down'), enabled: canDown)),
+        ]),
+        const Divider(height: 9),
+        row(BlockAction.copy, Icons.copy, tr('Copia', 'Copy')),
+        row(BlockAction.cut, Icons.content_cut, tr('Taglia', 'Cut')),
+        row(BlockAction.duplicate, Icons.control_point_duplicate, tr('Duplica', 'Duplicate')),
+        row(BlockAction.select, Icons.select_all, tr('Seleziona più blocchi', 'Select more blocks')),
+        const Divider(height: 9),
+        row(BlockAction.delete, Icons.delete_outline, tr('Elimina', 'Delete'), color: Theme.of(context).colorScheme.error),
+      ]);
     },
   );
+}
+
+/// Shown at the bottom of the diagram while blocks are selected: how many,
+/// what to do next and the actions on all of them.
+class SelectionBar extends StatelessWidget {
+  const SelectionBar({super.key, required this.nodes, required this.onAction, required this.onClose});
+  final List<Node> nodes;
+  final void Function(BlockAction a) onAction;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    Widget action(BlockAction a, IconData icon, String label, {Color? color}) => Expanded(
+          child: InkWell(
+            borderRadius: appLook.br(8),
+            onTap: () => onAction(a),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 21, color: color ?? cs.onSurface),
+                const SizedBox(height: 2),
+                Text(label, style: TextStyle(fontSize: 12, color: color ?? cs.onSurface), maxLines: 1),
+              ]),
+            ),
+          ),
+        );
+    return Material(
+      color: context.bc.panelHi,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: appLook.br(12), side: BorderSide(color: cs.primary)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: nodes.length == 1 ? tr('1 blocco. ', '1 block. ') : '${blocksName(nodes)}. ',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(
+                      text: nodes.length == 1
+                          ? tr('Toccare l\'ultimo blocco da prendere.', 'Tap the last block to take.')
+                          : tr('Si trascinano insieme su una freccia.', 'Drag them together onto an arrow.'),
+                      style: TextStyle(color: cs.onSurfaceVariant)),
+                ]),
+                style: const TextStyle(fontSize: 13),
+                maxLines: 2,
+              ),
+            ),
+            IconButton(
+              tooltip: tr('Togli la selezione (Esc)', 'Clear the selection (Esc)'),
+              visualDensity: VisualDensity.compact,
+              onPressed: onClose,
+              icon: const Icon(Icons.close, size: 20),
+            ),
+          ]),
+          Row(children: [
+            action(BlockAction.copy, Icons.copy, tr('Copia', 'Copy')),
+            action(BlockAction.cut, Icons.content_cut, tr('Taglia', 'Cut')),
+            action(BlockAction.duplicate, Icons.control_point_duplicate, tr('Duplica', 'Duplicate')),
+            action(BlockAction.delete, Icons.delete_outline, tr('Elimina', 'Delete'), color: cs.error),
+          ]),
+        ]),
+      ),
+    );
+  }
 }
